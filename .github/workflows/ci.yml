@@ -1,0 +1,112 @@
+# CI（STUDIO_ROSTER_PRO Part 3.1）
+# 第三方 Action 已更新至撰寫時（2026-12-25）最新受支援版本，並固定完整 commit SHA：
+#   actions/checkout v7.0.1、actions/setup-node v7.2.0、
+#   actions/upload-artifact v7.0.2、actions/download-artifact v8.0.2
+name: CI
+
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      # 只檢查 PR 目標為 dev 的分支；腳本取自 base（origin/dev），PR 不能改用自己的版本。
+      - name: Check ownership
+        if: github.event_name == 'pull_request' && github.base_ref == 'dev'
+        env:
+          HEAD_BRANCH: ${{ github.head_ref }}
+        run: |
+          git show origin/dev:scripts/check-ownership.mjs \
+            > "$RUNNER_TEMP/check-ownership.mjs"
+          node "$RUNNER_TEMP/check-ownership.mjs" "$HEAD_BRANCH" origin/dev
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - run: npm ci
+      - run: npm run check
+        env:
+          VITE_COMMIT_SHA: ${{ github.sha }}
+      - run: npm run test:sim
+      # --with-deps 會安裝 Chromium 與 WebKit 所需的系統庫（含 WebKit）。
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npm run test:e2e
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-results-${{ github.sha }}
+          path: |
+            playwright-report/
+            test-results/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # 包含 dist/.vite/manifest.json（scripts/check-size.mjs 會讀取），所以要包括隱藏檔。
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push'
+        with:
+          name: dist-${{ github.sha }}
+          path: dist/
+          include-hidden-files: true
+          retention-days: 14
+
+  preview:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: preview
+      url: ${{ vars.PREVIEW_URL }}
+    concurrency:
+      group: deploy-preview
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-${{ github.sha }}
+          path: dist
+      - name: Prepare
+        run: |
+          find dist -name '*.map' -delete
+          cp .github/deploy/_headers dist/_headers
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROJECT: ${{ vars.PAGES_PROJECT }}
+        run: |
+          npx wrangler pages deploy dist \
+            --project-name="$PROJECT" --branch=dev \
+            --commit-hash="$GITHUB_SHA"
+      - name: Smoke test
+        env:
+          SITE_URL: ${{ vars.PREVIEW_URL }}
+        run: |
+          curl --fail --silent --show-error --retry 5 --retry-all-errors "$SITE_URL/" > /dev/null
+          curl --fail --silent --show-error "$SITE_URL/manifest.json" > /dev/null

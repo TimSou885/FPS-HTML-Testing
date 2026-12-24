@@ -2,7 +2,7 @@
 
 - Last-Verified: 2026-12-25
 - Node: 24（`.nvmrc` = `24`；實測環境 `v24.24.0`，`npm 11.21.2`）
-- Engine: Phaser 4.3.0（待 ADR-001 Owner 核准）
+- Engine: Phaser 4.3.0（ADR-001 已由 Owner 於 2026-12-25 核准）
 - 最低瀏覽器版本：Chrome、Edge、Safari、Firefox（最低版本號：TBD，M0 實機／測試矩陣確認後填寫）
 
 | 套件 | 精確版本 | 用途 | 授權 | 官方文件 | 升級條件 |

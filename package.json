@@ -20,13 +20,14 @@
     "check": "npm run typecheck && npm run lint && npm run deps:check && npm run validate:data && npm run test:unit && npm run build && npm run size:check"
   },
   "dependencies": {
-    "phaser": "4.3.0",
+    "three": "0.188.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "@playwright/test": "1.66.1",
     "@types/node": "26.6.12",
+    "@types/three": "0.188.0",
     "dependency-cruiser": "18.9.1",
     "eslint": "10.17.0",
     "globals": "17.15.1",

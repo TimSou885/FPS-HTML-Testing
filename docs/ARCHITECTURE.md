@@ -85,4 +85,4 @@ Core → Event → Audio / UI / Effects
 
 ## 相關 ADR
 
-- [ADR-001：採用 Phaser 4](./adr/ADR-001-engine.md)（Status: Proposed，待 Owner 核准）
+- [ADR-001：採用 Phaser 4](./adr/ADR-001-engine.md)（Status: Accepted，Owner 於 2026-12-25 核准）

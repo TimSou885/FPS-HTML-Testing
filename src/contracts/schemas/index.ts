@@ -1,0 +1,63 @@
+import { z } from 'zod';
+
+export const IdSchema = z.string().regex(/^[a-z][a-z0-9_]*$/);
+export const AssetIdSchema = z.string().regex(
+  /^(sprites|models|audio)\/[a-z0-9_-]+\/[a-z0-9_-]+$/
+);
+
+export const ItemSchema = z.strictObject({
+  id: IdSchema,
+  nameKey: z.string().min(1),
+  spriteId: AssetIdSchema,
+  maxStack: z.number().int().min(1).max(999),
+  price: z.number().int().nonnegative()
+});
+
+export const DropSchema = z.strictObject({
+  itemId: IdSchema,
+  chance: z.number().min(0).max(1),
+  min: z.number().int().positive(),
+  max: z.number().int().positive()
+}).refine((drop) => drop.max >= drop.min, 'max 必須大於或等於 min');
+
+export const EnemySchema = z.strictObject({
+  id: IdSchema,
+  nameKey: z.string().min(1),
+  spriteId: AssetIdSchema,
+  hp: z.number().int().positive(),
+  attack: z.number().nonnegative(),
+  speed: z.number().nonnegative(),
+  drops: z.array(DropSchema)
+});
+
+export const LevelSchema = z.strictObject({
+  id: IdSchema,
+  width: z.number().int().positive(),
+  height: z.number().int().positive(),
+  waves: z.array(z.strictObject({
+    atMs: z.number().int().nonnegative(),
+    enemyId: IdSchema,
+    count: z.number().int().positive()
+  })).min(1)
+});
+
+export const LocaleSchema = z.record(z.string(), z.string().min(1));
+
+export const SaveV1Schema = z.strictObject({
+  schemaVersion: z.literal(1),
+  gameVersion: z.string().min(1),
+  updatedAt: z.iso.datetime(),
+  player: z.strictObject({
+    level: z.number().int().positive(),
+    gold: z.number().int().nonnegative()
+  }),
+  inventory: z.array(z.strictObject({
+    itemId: IdSchema,
+    quantity: z.number().int().positive()
+  }))
+});
+
+export type Item = z.infer<typeof ItemSchema>;
+export type Enemy = z.infer<typeof EnemySchema>;
+export type Level = z.infer<typeof LevelSchema>;
+export type SaveV1 = z.infer<typeof SaveV1Schema>;

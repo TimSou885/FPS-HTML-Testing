@@ -1,8 +1,9 @@
 # ADR-001：採用 Phaser 4
 
-- Status: Proposed（待 Owner 核准）
+- Status: Accepted
 - Decision-Owner: Owner
 - Date: 2026-12-25
+- Approved: 2026-12-25（Owner 核准）
 
 ## 背景
 

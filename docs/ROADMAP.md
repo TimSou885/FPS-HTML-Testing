@@ -60,3 +60,5 @@
 | 遊戲類型未寫明 | GDD 與 M1 Slice 的玩法定義不完整 | 類型欄仍空白 | 不自行由名稱推斷類型；M1 前請 Owner 補充 | Producer |
 | 預算限於現有用量 | 不能開任何付費資源或 on-demand | Owner 原文「預算 為目前的grok bot用量」 | 預設 0，需付費時逐次請 Owner 核准 | Producer |
 | Milestone Review 觸發 | 已建 webhook 觸發的 routine「Milestone Review」，只在有人送出里程碑結束通知時執行 | 里程碑結束但無人呼叫 webhook | Producer 在里程碑結束時觸發；Part 5 確認由 dr eggbot 轉達，待 Chin Hou 直接確認 | Producer |
+
+<!-- M0-7 test: intentional unauthorized change by qa role. Do not merge. -->

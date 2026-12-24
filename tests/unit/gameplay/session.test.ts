@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { GameSession } from '../../../src/contracts/game';
+import type { GameplaySession } from '../../../src/core/gameplay/session';
 import {
   FIXED_STEP_MS,
   MAX_STEPS_PER_ADVANCE,
@@ -10,17 +10,17 @@ import {
 const HALF_PI = Math.PI / 2;
 const TWO_PI = Math.PI * 2;
 
-function playing(seed = 1): GameSession {
+function playing(seed = 1): GameplaySession {
   const session = createGameSession();
   expect(session.dispatch({ type: 'game.start', seed })).toEqual({ ok: true });
   return session;
 }
 
-function runSteps(session: GameSession, steps: number): void {
+function runSteps(session: GameplaySession, steps: number): void {
   for (let i = 0; i < steps; i += 1) session.step(FIXED_STEP_MS);
 }
 
-function player(session: GameSession) {
+function player(session: GameplaySession) {
   return session.snapshot().player;
 }
 

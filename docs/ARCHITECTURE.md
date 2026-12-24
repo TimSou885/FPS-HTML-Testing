@@ -86,3 +86,4 @@ Core → Event → Audio / UI / Effects
 ## 相關 ADR
 
 - [ADR-001：採用 Phaser 4](./adr/ADR-001-engine.md)（Status: Accepted，Owner 於 2026-12-25 核准）
+- [ADR-002：改用 Three.js 0.188.0（真 3D 第一人稱）](./adr/ADR-002-engine-threejs.md)（Status: Accepted，Owner 於 2026-12-25 批准；取代 ADR-001）

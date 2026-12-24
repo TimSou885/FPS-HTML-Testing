@@ -2,12 +2,13 @@
 
 - Last-Verified: 2026-12-25
 - Node: 24（`.nvmrc` = `24`；實測環境 `v24.24.0`，`npm 11.21.2`）
-- Engine: Phaser 4.3.0（ADR-001 已由 Owner 於 2026-12-25 核准）
+- Engine: Three.js 0.188.0（ADR-002 已由 Owner 於 2026-12-25 批准，取代 ADR-001 的 Phaser 4；驗收路徑 WebGL 2）
 - 最低瀏覽器版本：Chrome、Edge、Safari、Firefox（最低版本號：TBD，M0 實機／測試矩陣確認後填寫）
 
 | 套件 | 精確版本 | 用途 | 授權 | 官方文件 | 升級條件 |
 |---|---|---|---|---|---|
-| `phaser` | `4.3.0` | 2D 遊戲引擎（WebGL 渲染、場景、輸入、音訊；僅限 `src/engine/` 與組裝） | MIT | https://phaser.io | 安全修補或里程碑之間以獨立 L3 PR 升級 |
+| `three` | `0.188.0` | 3D 渲染引擎（WebGL 2；僅限 `src/engine/` 與組裝） | MIT | https://threejs.org | 安全修補或里程碑之間以獨立 L3 PR 升級 |
+| `@types/three` | `0.188.0` | `three` 的 TypeScript 型別（devDependency；`three` 套件本身不含型別） | MIT | https://www.npmjs.com/package/@types/three | 隨 `three` 同步升級 |
 | `zod` | `4.6.7` | 資料與存檔 Schema 唯一來源（`src/contracts/schemas/`） | MIT | https://zod.dev | 安全修補或里程碑之間以獨立 L3 PR 升級 |
 | `typescript` | `6.0.3` | 靜態型別檢查（strict 模式） | Apache-2.0 | https://www.typescriptlang.org/ | 里程碑之間以 L3 PR 升級 |
 | `vite` | `8.4.6` | 開發伺服器與正式建置（`es2022`、manifest、hidden sourcemap） | MIT | https://vite.dev | 安全修補或里程碑之間以 L3 PR 升級 |

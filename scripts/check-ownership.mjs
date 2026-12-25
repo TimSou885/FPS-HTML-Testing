@@ -16,10 +16,26 @@ const rules = {
   ],
   content: ['data/', 'tools/content/'],
   art: ['assets/', 'tools/assets/', 'docs/ART_GUIDE.md', 'docs/ASSET_LICENSES.md'],
+  // S-005：Audio Director。音訊 specs 實際位於 assets/specs/（scripts/audio-pipeline 讀寫），
+  // specs/audio/ 依 onboarding 需求一併授權。
+  audio: [
+    'assets/audio/', 'assets/audio-reports/', 'assets/raw/', 'assets/specs/',
+    'scripts/audio-pipeline/',
+    'docs/quality/AUDIO_GUIDE.md', 'docs/quality/AUDIO_QUALITY.md',
+    'specs/audio/'
+  ],
   qa: ['tests/simulation/', 'tests/e2e/', 'docs/TEST_PLAN.md'],
   release: ['.github/', 'docs/RUNBOOK.md', 'docs/CHANGELOG.md'],
   backend: ['workers/']
 };
+
+// 從角色的允許範圍中排除的路徑（優先於 rules）。
+// art 仍擁有 assets/ 其他子目錄與 assets/manifest.json；音訊專用目錄只屬 audio。
+const excluded = {
+  art: ['assets/audio/', 'assets/audio-reports/', 'assets/raw/', 'assets/specs/']
+};
+
+const matches = (file, rule) => rule.endsWith('/') ? file.startsWith(rule) : file === rule;
 
 const [branch, base] = process.argv.slice(2);
 const role = branch?.split('/')[0];
@@ -34,9 +50,10 @@ const files = execFileSync(
   { encoding: 'utf8' }
 ).split('\0').filter(Boolean);
 
-const denied = files.filter((file) => !rules[role].some(
-  (rule) => rule.endsWith('/') ? file.startsWith(rule) : file === rule
-));
+const denied = files.filter((file) =>
+  (excluded[role] ?? []).some((rule) => matches(file, rule)) ||
+  !rules[role].some((rule) => matches(file, rule))
+);
 
 if (denied.length > 0) {
   console.error(`Role "${role}" cannot modify:\n${denied.join('\n')}`);

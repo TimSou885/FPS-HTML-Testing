@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parseSaveJson } from '../../../src/contracts/save';
 import type { SaveV1 } from '../../../src/contracts/schemas';
 import {
   createLocalSaveStore,
@@ -171,5 +172,25 @@ describe('createLocalSaveStore', () => {
     expect(store.save(VALID_SAVE)).toMatchObject({ ok: false, code: 'QUOTA_EXCEEDED' });
     expect(inner.getItem(DEFAULT_SAVE_STORAGE_KEY)).toBe(existingRaw);
     expect(inner.getItem(`${DEFAULT_SAVE_STORAGE_KEY}.tmp`)).toBeNull();
+  });
+
+  it('parses and round-trips S-004 valid save fixture (v1-s004-run.json) with weapon, score, combo & movement fields', () => {
+    const raw = readFixture('v1-s004-run.json');
+    const parsed = parseSaveJson(raw);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.save.run?.activeWeaponId).toBe('assault_rifle');
+    expect(parsed.save.run?.weapons).toHaveLength(2);
+    expect(parsed.save.run?.score).toBe(450);
+    expect(parsed.save.run?.combo).toBe(3);
+    expect(parsed.save.run?.maxCombo).toBe(4);
+    expect(parsed.save.run?.sprinting).toBe(true);
+    expect(parsed.save.run?.grounded).toBe(false);
+
+    const storage = new MemoryStorage();
+    const store = createLocalSaveStore({ storage });
+    expect(store.save(parsed.save)).toEqual({ ok: true });
+    const reloaded = store.load();
+    expect(reloaded).toEqual({ ok: true, save: parsed.save });
   });
 });

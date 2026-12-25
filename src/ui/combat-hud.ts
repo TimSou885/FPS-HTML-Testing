@@ -1,4 +1,9 @@
-import type { GameEvents, GameSnapshot } from '../contracts/game';
+import type {
+  GameEvents,
+  GameSnapshot,
+  HitmarkerKind,
+  PlayerWeaponSnapshot
+} from '../contracts/game';
 import type { EventBus } from '../contracts/runtime/event-bus';
 import { detectLocale, t, type Locale } from './i18n';
 
@@ -9,14 +14,14 @@ export interface CombatHudOptions {
   events?: Pick<EventBus<GameEvents>, 'on'>;
   /** 語系，未提供時依瀏覽器語系自動判斷（預設 zh-TW）。 */
   locale?: Locale;
-  /** 準星命中回饋持續時間（ms），預設 100。 */
+  /** 準星命中回饋持續時間（ms），預設 120。 */
   hitFlashMs?: number;
   /** 玩家受傷紅邊淡出時間（ms），預設 260（規格 200–300 ms）。 */
   damageVignetteMs?: number;
 }
 
 export interface CombatHud {
-  /** 依最新唯讀 Snapshot 更新血量、剩餘敵人與勝敗橫幅。 */
+  /** 依最新唯讀 Snapshot 更新血量、剩餘敵人、武器、彈藥、分數連擊、準星擴散與命中標記。 */
   update(snapshot: GameSnapshot): void;
   /** 手動轉發核心事件（未傳入 EventBus 時由 main.ts 呼叫）。 */
   notifyEvent<K extends keyof GameEvents>(type: K, payload: GameEvents[K]): void;
@@ -27,8 +32,23 @@ export interface CombatHud {
   dispose(): void;
 }
 
-const DEFAULT_HIT_FLASH_MS = 100;
+const DEFAULT_HIT_FLASH_MS = 120;
 const DEFAULT_DAMAGE_VIGNETTE_MS = 260;
+const SPREAD_PX_PER_RAD = 320;
+const MAX_SPREAD_PX = 28;
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function setCssVar(el: HTMLElement, name: string, value: string): void {
+  const style = el.style as CSSStyleDeclaration & Record<string, string>;
+  if (typeof style.setProperty === 'function') {
+    style.setProperty(name, value);
+  } else {
+    style[name] = value;
+  }
+}
 
 function buildHudCss(damageFadeMs: number): string {
   return [
@@ -37,21 +57,46 @@ function buildHudCss(damageFadeMs: number): string {
       damageFadeMs +
       'ms ease-out;}',
     '[data-hud-damage="true"][data-active="true"]{opacity:1;transition:opacity 70ms ease-in;}',
-    '[data-hud-crosshair="true"]{position:fixed;left:50%;top:50%;width:28px;height:28px;transform:translate(-50%,-50%);pointer-events:none;--xhair-color:#FFFFFF;transition:transform 80ms ease-out;}',
+    '[data-hud-crosshair="true"]{position:fixed;left:50%;top:50%;width:28px;height:28px;transform:translate(-50%,-50%);pointer-events:none;--xhair-color:#FFFFFF;--xhair-spread:0px;transition:transform 80ms ease-out;}',
     '[data-hud-crosshair="true"][data-hit="true"]{--xhair-color:#FF4FA3;transform:translate(-50%,-50%) scale(1.22);}',
-    '[data-hud-crosshair="true"]>span{position:absolute;background:var(--xhair-color);box-shadow:0 0 0 1px rgba(0,0,0,0.85);}',
+    '[data-hud-crosshair="true"][data-hit-kind="headshot"]{--xhair-color:#FACC15;transform:translate(-50%,-50%) scale(1.3);}',
+    '[data-hud-crosshair="true"]>span{position:absolute;background:var(--xhair-color);box-shadow:0 0 0 1px rgba(0,0,0,0.85);transition:transform 60ms ease-out;}',
     '[data-hud-crosshair="true"] [data-part="dot"]{left:12px;top:12px;width:4px;height:4px;border-radius:50%;}',
-    '[data-hud-crosshair="true"] [data-part="top"]{left:13px;top:0;width:2px;height:8px;}',
-    '[data-hud-crosshair="true"] [data-part="bottom"]{left:13px;bottom:0;width:2px;height:8px;}',
-    '[data-hud-crosshair="true"] [data-part="left"]{left:0;top:13px;width:8px;height:2px;}',
-    '[data-hud-crosshair="true"] [data-part="right"]{right:0;top:13px;width:8px;height:2px;}',
+    '[data-hud-crosshair="true"] [data-part="top"]{left:13px;top:0;width:2px;height:8px;transform:translateY(calc(var(--xhair-spread) * -1));}',
+    '[data-hud-crosshair="true"] [data-part="bottom"]{left:13px;bottom:0;width:2px;height:8px;transform:translateY(var(--xhair-spread));}',
+    '[data-hud-crosshair="true"] [data-part="left"]{left:0;top:13px;width:8px;height:2px;transform:translateX(calc(var(--xhair-spread) * -1));}',
+    '[data-hud-crosshair="true"] [data-part="right"]{right:0;top:13px;width:8px;height:2px;transform:translateX(var(--xhair-spread));}',
+    '[data-hud-hitmarker="true"]{position:fixed;left:50%;top:50%;width:24px;height:24px;transform:translate(-50%,-50%) scale(0.9);opacity:0;pointer-events:none;--hm-color:#FFFFFF;transition:opacity 70ms ease-out,transform 70ms ease-out;}',
+    '[data-hud-hitmarker="true"][data-active="true"]{opacity:1;transform:translate(-50%,-50%) scale(1);}',
+    '[data-hud-hitmarker="true"][data-kind="kill"]{--hm-color:#FB923C;transform:translate(-50%,-50%) scale(1.15);}',
+    '[data-hud-hitmarker="true"][data-kind="headshot"]{--hm-color:#FACC15;transform:translate(-50%,-50%) scale(1.35);}',
+    '[data-hud-hitmarker="true"]>span{position:absolute;left:11px;top:1px;width:2px;height:9px;background:var(--hm-color);box-shadow:0 0 0 1px rgba(0,0,0,0.9);transform-origin:1px 11px;}',
+    '[data-hud-hitmarker="true"] [data-hm="ne"]{transform:rotate(45deg);}',
+    '[data-hud-hitmarker="true"] [data-hm="se"]{transform:rotate(135deg);}',
+    '[data-hud-hitmarker="true"] [data-hm="sw"]{transform:rotate(225deg);}',
+    '[data-hud-hitmarker="true"] [data-hm="nw"]{transform:rotate(315deg);}',
+    '[data-hud-headshot="true"]{position:fixed;left:50%;top:calc(50% + 46px);transform:translateX(-50%);display:none;padding:3px 10px;border-radius:999px;background:rgba(127,29,29,0.92);color:#FEF08A;border:1.5px solid #FACC15;font-size:0.8125rem;font-weight:800;letter-spacing:0.04em;text-shadow:0 1px 2px rgba(0,0,0,0.85);pointer-events:none;white-space:nowrap;}',
     '[data-hud-status="true"]{position:fixed;top:calc(12px + env(safe-area-inset-top,0px));left:calc(12px + env(safe-area-inset-left,0px));right:calc(12px + env(safe-area-inset-right,0px));display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;pointer-events:none;}',
-    '[data-hud-pill="true"]{background:rgba(15,23,42,0.74);color:#FFFFFF;border:1px solid rgba(255,255,255,0.28);border-radius:8px;padding:6px 12px;font-size:clamp(0.875rem,2.4vw,1rem);font-weight:600;line-height:1.3;max-width:100%;word-break:break-word;}',
+    '[data-hud-status-group="true"]{display:flex;align-items:center;gap:8px;flex-wrap:wrap;}',
+    '[data-hud-pill="true"]{background:rgba(15,23,42,0.78);color:#FFFFFF;border:1px solid rgba(255,255,255,0.28);border-radius:8px;padding:6px 12px;font-size:clamp(0.875rem,2.4vw,1rem);font-weight:600;line-height:1.3;max-width:100%;word-break:break-word;}',
     '[data-hud-hp="true"][data-low-hp="true"]{border-color:#FF4FA3;}',
+    '[data-hud-score="true"]{display:none;align-items:center;gap:8px;}',
+    '[data-hud-combo="true"]{display:none;padding:2px 8px;border-radius:999px;background:rgba(250,204,21,0.2);color:#FDE047;border:1px solid rgba(250,204,21,0.75);font-size:0.85em;font-weight:700;}',
+    '[data-hud-weapon="true"]{position:fixed;left:calc(16px + env(safe-area-inset-left,0px));bottom:calc(18px + env(safe-area-inset-bottom,0px));display:none;flex-direction:column;gap:6px;min-width:168px;max-width:min(54vw,260px);padding:10px 14px;border-radius:10px;background:rgba(15,23,42,0.82);color:#FFFFFF;border:1px solid rgba(255,255,255,0.3);box-shadow:0 8px 20px rgba(0,0,0,0.35);pointer-events:none;}',
+    '[data-hud-weapon-name="true"]{font-size:clamp(0.85rem,2.3vw,0.98rem);font-weight:700;letter-spacing:0.02em;color:#F8FAFC;word-break:break-word;}',
+    '[data-hud-ammo="true"]{font-size:clamp(1rem,3vw,1.2rem);font-weight:800;font-variant-numeric:tabular-nums;color:#FFFFFF;}',
+    '[data-hud-ammo="true"][data-low-ammo="true"]{color:#FCA5A5;}',
+    '[data-hud-loadout="true"]{display:flex;gap:6px;flex-wrap:wrap;font-size:0.75rem;color:#CBD5E1;}',
+    '[data-hud-slot="true"]{padding:2px 6px;border-radius:4px;border:1px solid rgba(255,255,255,0.22);background:rgba(30,41,59,0.7);}',
+    '[data-hud-slot="true"][data-active="true"]{border-color:#38BDF8;background:rgba(14,116,144,0.45);color:#FFFFFF;font-weight:700;}',
+    '[data-hud-reload="true"]{display:none;flex-direction:column;gap:4px;font-size:0.8rem;font-weight:700;color:#7DD3FC;}',
+    '[data-hud-reload-track="true"]{width:100%;height:6px;border-radius:999px;background:rgba(255,255,255,0.18);overflow:hidden;}',
+    '[data-hud-reload-bar="true"]{height:100%;width:0%;background:#38BDF8;transition:width 60ms linear;}',
+    '[data-hud-out-of-ammo="true"]{display:none;font-size:0.8rem;font-weight:800;color:#FCA5A5;border:1px solid rgba(248,113,113,0.75);background:rgba(127,29,29,0.55);border-radius:6px;padding:3px 8px;}',
     '[data-hud-banner="true"]{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);display:none;max-width:min(90vw,480px);padding:18px 26px;border-radius:12px;background:rgba(15,23,42,0.9);color:#FFFFFF;border:2px solid rgba(255,255,255,0.85);font-size:clamp(1.125rem,4vw,1.5rem);font-weight:700;text-align:center;line-height:1.4;word-break:break-word;box-shadow:0 12px 32px rgba(0,0,0,0.45);}',
     '[data-hud-banner="true"][data-outcome="won"]{border-color:#34D399;}',
     '[data-hud-banner="true"][data-outcome="lost"]{border-color:#F87171;}',
-    '@media (prefers-reduced-motion:reduce){[data-hud-damage="true"],[data-hud-crosshair="true"]{transition:none;}[data-hud-crosshair="true"][data-hit="true"]{transform:translate(-50%,-50%);}}'
+    '@media (prefers-reduced-motion:reduce){[data-hud-damage="true"],[data-hud-crosshair="true"],[data-hud-crosshair="true"]>span,[data-hud-hitmarker="true"],[data-hud-reload-bar="true"]{transition:none;}[data-hud-crosshair="true"][data-hit="true"],[data-hud-crosshair="true"][data-hit-kind="headshot"]{transform:translate(-50%,-50%);}[data-hud-hitmarker="true"][data-active="true"],[data-hud-hitmarker="true"][data-kind="kill"],[data-hud-hitmarker="true"][data-kind="headshot"]{transform:translate(-50%,-50%);}}'
   ].join('\n');
 }
 
@@ -67,6 +112,7 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
   let lastHp: number | null = null;
   let hitTimer: ReturnType<typeof setTimeout> | null = null;
   let damageTimer: ReturnType<typeof setTimeout> | null = null;
+  let eventHitKind: HitmarkerKind | null = null;
   const unsubscribes: Array<() => void> = [];
 
   const root = doc.createElement('div');
@@ -92,20 +138,90 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
   }
   root.appendChild(crosshairEl);
 
+  const hitmarkerEl = doc.createElement('div');
+  hitmarkerEl.dataset.hudHitmarker = 'true';
+  hitmarkerEl.setAttribute('aria-hidden', 'true');
+  for (const part of ['ne', 'se', 'sw', 'nw'] as const) {
+    const span = doc.createElement('span');
+    span.dataset.hm = part;
+    hitmarkerEl.appendChild(span);
+  }
+  root.appendChild(hitmarkerEl);
+
+  const headshotEl = doc.createElement('div');
+  headshotEl.dataset.hudHeadshot = 'true';
+  headshotEl.setAttribute('role', 'status');
+  headshotEl.setAttribute('aria-live', 'polite');
+  root.appendChild(headshotEl);
+
   const statusBar = doc.createElement('div');
   statusBar.dataset.hudStatus = 'true';
+
+  const leftGroup = doc.createElement('div');
+  leftGroup.dataset.hudStatusGroup = 'true';
 
   const hpEl = doc.createElement('div');
   hpEl.dataset.hudPill = 'true';
   hpEl.dataset.hudHp = 'true';
 
+  const scoreEl = doc.createElement('div');
+  scoreEl.dataset.hudPill = 'true';
+  scoreEl.dataset.hudScore = 'true';
+
+  const scoreTextEl = doc.createElement('span');
+  scoreTextEl.dataset.hudScoreText = 'true';
+
+  const comboEl = doc.createElement('span');
+  comboEl.dataset.hudCombo = 'true';
+
+  scoreEl.appendChild(scoreTextEl);
+  scoreEl.appendChild(comboEl);
+
+  leftGroup.appendChild(hpEl);
+  leftGroup.appendChild(scoreEl);
+
   const enemiesEl = doc.createElement('div');
   enemiesEl.dataset.hudPill = 'true';
   enemiesEl.dataset.hudEnemies = 'true';
 
-  statusBar.appendChild(hpEl);
+  statusBar.appendChild(leftGroup);
   statusBar.appendChild(enemiesEl);
   root.appendChild(statusBar);
+
+  // 武器與彈藥面板（僅在 snapshot.player.weapon 存在時顯示，保持向後相容）
+  const weaponPanel = doc.createElement('div');
+  weaponPanel.dataset.hudWeapon = 'true';
+
+  const weaponNameEl = doc.createElement('div');
+  weaponNameEl.dataset.hudWeaponName = 'true';
+
+  const ammoEl = doc.createElement('div');
+  ammoEl.dataset.hudAmmo = 'true';
+
+  const reloadWrap = doc.createElement('div');
+  reloadWrap.dataset.hudReload = 'true';
+  const reloadLabelEl = doc.createElement('span');
+  reloadLabelEl.dataset.hudReloadLabel = 'true';
+  const reloadTrackEl = doc.createElement('div');
+  reloadTrackEl.dataset.hudReloadTrack = 'true';
+  const reloadBarEl = doc.createElement('div');
+  reloadBarEl.dataset.hudReloadBar = 'true';
+  reloadTrackEl.appendChild(reloadBarEl);
+  reloadWrap.appendChild(reloadLabelEl);
+  reloadWrap.appendChild(reloadTrackEl);
+
+  const outOfAmmoEl = doc.createElement('div');
+  outOfAmmoEl.dataset.hudOutOfAmmo = 'true';
+
+  const loadoutEl = doc.createElement('div');
+  loadoutEl.dataset.hudLoadout = 'true';
+
+  weaponPanel.appendChild(weaponNameEl);
+  weaponPanel.appendChild(ammoEl);
+  weaponPanel.appendChild(reloadWrap);
+  weaponPanel.appendChild(outOfAmmoEl);
+  weaponPanel.appendChild(loadoutEl);
+  root.appendChild(weaponPanel);
 
   const bannerEl = doc.createElement('div');
   bannerEl.dataset.hudBanner = 'true';
@@ -115,13 +231,55 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
 
   container.appendChild(root);
 
-  function triggerHitFlash(): void {
-    if (disposed) return;
+  function applyHitmarkerVisual(kind: HitmarkerKind | null): void {
+    if (!kind) {
+      delete crosshairEl.dataset.hit;
+      delete crosshairEl.dataset.hitKind;
+      delete hitmarkerEl.dataset.active;
+      delete hitmarkerEl.dataset.kind;
+      headshotEl.textContent = '';
+      headshotEl.style.display = 'none';
+      return;
+    }
+
     crosshairEl.dataset.hit = 'true';
+    crosshairEl.dataset.hitKind = kind;
+    hitmarkerEl.dataset.active = 'true';
+    hitmarkerEl.dataset.kind = kind;
+
+    if (kind === 'headshot') {
+      headshotEl.textContent = `★ ${t(locale, 'hud.headshot')}`;
+      headshotEl.style.display = 'block';
+    } else {
+      headshotEl.textContent = '';
+      headshotEl.style.display = 'none';
+    }
+  }
+
+  function resolveEffectiveHitmarker(snapshot: GameSnapshot | null): HitmarkerKind | null {
+    const snapHm = snapshot?.hitmarker;
+    if (snapHm && snapHm.remainingMs > 0) {
+      return snapHm.kind;
+    }
+    return eventHitKind;
+  }
+
+  function triggerHitFlash(kind: HitmarkerKind = 'hit'): void {
+    if (disposed) return;
+    // 若同幀已有爆頭提示，不被普通命中降級
+    if (eventHitKind === 'headshot' && kind === 'hit') {
+      applyHitmarkerVisual('headshot');
+    } else {
+      eventHitKind = kind;
+      applyHitmarkerVisual(kind);
+    }
     if (hitTimer !== null) clearTimeout(hitTimer);
     hitTimer = setTimeout(() => {
       hitTimer = null;
-      if (!disposed) delete crosshairEl.dataset.hit;
+      eventHitKind = null;
+      if (!disposed) {
+        applyHitmarkerVisual(resolveEffectiveHitmarker(lastSnapshot));
+      }
     }, hitFlashMs);
   }
 
@@ -135,6 +293,87 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
     }, damageVignetteMs);
   }
 
+  function renderWeapon(weapon: PlayerWeaponSnapshot | undefined): void {
+    if (!weapon) {
+      weaponPanel.style.display = 'none';
+      setCssVar(crosshairEl, '--xhair-spread', '0px');
+      crosshairEl.dataset.spread = '0';
+      return;
+    }
+
+    weaponPanel.style.display = 'flex';
+    const weaponName = t(locale, `weapon.${weapon.weaponId}`);
+    weaponNameEl.textContent = weaponName;
+    weaponPanel.dataset.weaponId = weapon.weaponId;
+
+    const inMag = Math.max(0, Math.round(weapon.ammoInMag));
+    const reserve = Math.max(0, Math.round(weapon.reserveAmmo));
+    ammoEl.textContent = `${t(locale, 'hud.ammo')}: ${inMag} / ${reserve}`;
+    if (inMag === 0 || (weapon.magazineSize > 0 && inMag / weapon.magazineSize <= 0.25)) {
+      ammoEl.dataset.lowAmmo = 'true';
+    } else {
+      delete ammoEl.dataset.lowAmmo;
+    }
+
+    if (weapon.reloading) {
+      const pct = Math.round(clamp(weapon.reloadProgress, 0, 1) * 100);
+      reloadLabelEl.textContent = `${t(locale, 'hud.reloading')} ${pct}%`;
+      reloadBarEl.style.width = `${pct}%`;
+      reloadWrap.style.display = 'flex';
+      reloadWrap.dataset.reloading = 'true';
+    } else {
+      reloadLabelEl.textContent = '';
+      reloadBarEl.style.width = '0%';
+      reloadWrap.style.display = 'none';
+      delete reloadWrap.dataset.reloading;
+    }
+
+    if (!weapon.reloading && inMag === 0 && reserve === 0) {
+      outOfAmmoEl.textContent = `! ${t(locale, 'hud.out_of_ammo')}`;
+      outOfAmmoEl.style.display = 'block';
+    } else {
+      outOfAmmoEl.textContent = '';
+      outOfAmmoEl.style.display = 'none';
+    }
+
+    while (loadoutEl.children.length > 0) {
+      loadoutEl.children[0]?.remove();
+    }
+    for (const slot of weapon.loadout) {
+      const item = doc.createElement('span');
+      item.dataset.hudSlot = 'true';
+      item.dataset.slotWeapon = slot.weaponId;
+      if (slot.weaponId === weapon.weaponId) item.dataset.active = 'true';
+      item.textContent = `[${slot.slot}] ${t(locale, `weapon.${slot.weaponId}`)}`;
+      loadoutEl.appendChild(item);
+    }
+
+    const spreadRad = Number.isFinite(weapon.spread) && weapon.spread > 0 ? weapon.spread : 0;
+    const spreadPx = Math.round(clamp(spreadRad * SPREAD_PX_PER_RAD, 0, MAX_SPREAD_PX));
+    setCssVar(crosshairEl, '--xhair-spread', `${spreadPx}px`);
+    crosshairEl.dataset.spread = String(spreadPx);
+  }
+
+  function renderScore(snapshot: GameSnapshot): void {
+    const hasScoreData = snapshot.score !== undefined || snapshot.combo !== undefined;
+    if (!hasScoreData) {
+      scoreEl.style.display = 'none';
+      comboEl.style.display = 'none';
+      return;
+    }
+    const score = Math.max(0, Math.round(snapshot.score ?? 0));
+    const combo = Math.max(0, Math.round(snapshot.combo ?? 0));
+    scoreEl.style.display = 'flex';
+    scoreTextEl.textContent = `${t(locale, 'hud.score')}: ${score}`;
+    if (combo > 0) {
+      comboEl.textContent = `${t(locale, 'hud.combo')} x${combo}`;
+      comboEl.style.display = 'inline-block';
+    } else {
+      comboEl.textContent = '';
+      comboEl.style.display = 'none';
+    }
+  }
+
   function renderSnapshot(snapshot: GameSnapshot): void {
     const hp = Math.max(0, Math.round(snapshot.player.hp));
     const maxHp = Math.max(0, Math.round(snapshot.player.maxHp));
@@ -144,6 +383,10 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
 
     const remaining = (snapshot.enemies ?? []).filter((e) => e.hp > 0).length;
     enemiesEl.textContent = `${t(locale, 'hud.enemies_remaining')}: ${remaining}`;
+
+    renderScore(snapshot);
+    renderWeapon(snapshot.player.weapon);
+    applyHitmarkerVisual(resolveEffectiveHitmarker(snapshot));
 
     if (snapshot.phase === 'game-over' && (snapshot.outcome === 'won' || snapshot.outcome === 'lost')) {
       const icon = snapshot.outcome === 'won' ? '✓ ' : '✕ ';
@@ -165,11 +408,23 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
     if (disposed) return;
     if (type === 'player.fired') {
       const fired = payload as GameEvents['player.fired'];
-      if (fired.hit) triggerHitFlash();
+      if (fired.hit) {
+        const isHeadshot = fired.headshot === true || fired.hitZone === 'head';
+        triggerHitFlash(isHeadshot ? 'headshot' : 'hit');
+      }
       return;
     }
     if (type === 'enemy.damaged') {
-      triggerHitFlash();
+      const dmg = payload as GameEvents['enemy.damaged'];
+      const isHeadshot =
+        dmg.headshot === true || dmg.critical === true || dmg.hitZone === 'head';
+      triggerHitFlash(isHeadshot ? 'headshot' : 'hit');
+      return;
+    }
+    if (type === 'enemy.defeated') {
+      const defeated = payload as GameEvents['enemy.defeated'];
+      const isHeadshot = defeated.headshot === true || defeated.hitZone === 'head';
+      triggerHitFlash(isHeadshot ? 'headshot' : 'kill');
       return;
     }
     if (type === 'player.damaged') {
@@ -181,6 +436,7 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
     unsubscribes.push(
       options.events.on('player.fired', (p) => notifyEvent('player.fired', p)),
       options.events.on('enemy.damaged', (p) => notifyEvent('enemy.damaged', p)),
+      options.events.on('enemy.defeated', (p) => notifyEvent('enemy.defeated', p)),
       options.events.on('player.damaged', (p) => notifyEvent('player.damaged', p))
     );
   }
@@ -215,6 +471,7 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
         clearTimeout(damageTimer);
         damageTimer = null;
       }
+      eventHitKind = null;
       for (const off of unsubscribes.splice(0)) off();
       root.remove();
       lastSnapshot = null;

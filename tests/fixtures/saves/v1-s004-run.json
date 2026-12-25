@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "gameVersion": "0.2.0",
+  "updatedAt": "2026-12-25T07:30:00.000Z",
+  "player": {
+    "level": 2,
+    "gold": 180
+  },
+  "inventory": [
+    {
+      "itemId": "medkit_small",
+      "quantity": 1
+    }
+  ],
+  "run": {
+    "seed": 2026,
+    "tick": 420,
+    "player": {
+      "x": 3.25,
+      "y": -1.5,
+      "z": 0.45,
+      "facing": 1.25,
+      "pitch": 0.08,
+      "hp": 85,
+      "maxHp": 100
+    },
+    "fireCooldownMs": 60,
+    "enemies": [
+      {
+        "instanceId": "enemy_1",
+        "enemyId": "drone_basic",
+        "x": 9,
+        "y": 2.5,
+        "z": 1.2,
+        "hp": 25,
+        "maxHp": 60,
+        "attackCooldownRemainingMs": 320
+      }
+    ],
+    "activeWeaponId": "assault_rifle",
+    "weapons": [
+      {
+        "weaponId": "tactical_pistol",
+        "ammoInMag": 9,
+        "reserveAmmo": 48
+      },
+      {
+        "weaponId": "assault_rifle",
+        "ammoInMag": 22,
+        "reserveAmmo": 60
+      }
+    ],
+    "score": 450,
+    "combo": 3,
+    "maxCombo": 4,
+    "comboTimerMs": 2400,
+    "playerVz": 1.8,
+    "grounded": false,
+    "sprinting": true
+  }
+}

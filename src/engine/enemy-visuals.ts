@@ -59,10 +59,11 @@ interface ActiveEntry {
   readonly body: Mesh;
   readonly head: Mesh;
   readonly ring: Mesh;
-  readonly baseBodyMaterial: MeshStandardMaterial;
-  readonly baseHeadMaterial: MeshStandardMaterial;
+  baseBodyMaterial: MeshStandardMaterial;
+  baseHeadMaterial: MeshStandardMaterial;
   readonly silhouette: EnemySilhouette;
-  readonly visualScale: number;
+  visualScale: number;
+  lastPhaseIndex: number;
   lastHp: number;
   flashRemainingMs: number;
   headshotFlash: boolean;
@@ -221,6 +222,7 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
       baseHeadMaterial,
       silhouette,
       visualScale,
+      lastPhaseIndex: enemy.phaseIndex ?? 0,
       lastHp: enemy.hp,
       flashRemainingMs: 0,
       headshotFlash: false
@@ -253,6 +255,28 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
     entry: ActiveEntry,
     enemy: EnemySnapshot
   ): void {
+    const nextPhaseIndex = enemy.phaseIndex ?? 0;
+    const nextScale = enemy.visual?.scale ?? 1;
+    if (nextPhaseIndex !== entry.lastPhaseIndex || nextScale !== entry.visualScale) {
+      entry.lastPhaseIndex = nextPhaseIndex;
+      entry.visualScale = nextScale;
+      const primaryHex = parseHexColor(
+        enemy.visual?.primaryColor,
+        DEFAULT_PRIMARY_COLOR
+      );
+      const accentHex = parseHexColor(
+        enemy.visual?.accentColor ?? enemy.visual?.eyeColor,
+        DEFAULT_ACCENT_COLOR
+      );
+      entry.baseBodyMaterial = getBodyMaterial(primaryHex);
+      entry.baseHeadMaterial = getAccentMaterial(accentHex);
+      entry.head.scale.setScalar(entry.visualScale);
+      entry.ring.material = entry.baseHeadMaterial;
+      if (entry.flashRemainingMs <= 0) {
+        entry.body.material = entry.baseBodyMaterial;
+        entry.head.material = entry.baseHeadMaterial;
+      }
+    }
     const pos = coreToThree(enemy.x, enemy.y, enemy.z);
     entry.group.position.set(pos.x, pos.y, pos.z);
     applyBodyScale(entry.body, entry.silhouette, enemy.radius, entry.visualScale);

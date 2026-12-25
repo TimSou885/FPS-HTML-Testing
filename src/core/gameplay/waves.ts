@@ -79,14 +79,34 @@ export function validateWavesConfig(
     ) {
       throw new RangeError(`Invalid intermissionMs on wave ${wave.waveNumber}`);
     }
+    if (wave.bossIntroDelayMs !== undefined) {
+      if (wave.isBossWave !== true) {
+        throw new RangeError(
+          `Wave ${wave.waveNumber}: bossIntroDelayMs is only allowed when isBossWave is true`
+        );
+      }
+      if (!isNonNegativeInt(wave.bossIntroDelayMs)) {
+        throw new RangeError(`Invalid bossIntroDelayMs on wave ${wave.waveNumber}`);
+      }
+    }
     if (!Array.isArray(wave.spawns) || wave.spawns.length === 0) {
       throw new RangeError(`Wave ${wave.waveNumber} must have at least one spawn`);
     }
+    let hasBossSpawn = false;
     for (const spawn of wave.spawns) {
-      if (!enemyById.has(spawn.enemyId)) {
+      const enemyCfg = enemyById.get(spawn.enemyId);
+      if (!enemyCfg) {
         throw new RangeError(
           `Wave ${wave.waveNumber}: unknown enemyId "${spawn.enemyId}"`
         );
+      }
+      if (enemyCfg.isBoss === true) {
+        hasBossSpawn = true;
+        if (wave.isBossWave !== true) {
+          throw new RangeError(
+            `Wave ${wave.waveNumber}: Boss "${spawn.enemyId}" can only spawn in a wave with isBossWave: true`
+          );
+        }
       }
       if (!Number.isInteger(spawn.count) || spawn.count < 1) {
         throw new RangeError(
@@ -124,6 +144,11 @@ export function validateWavesConfig(
         }
       }
     }
+    if (wave.isBossWave === true && !hasBossSpawn) {
+      throw new RangeError(
+        `Wave ${wave.waveNumber}: isBossWave is true but no isBoss enemy is spawned`
+      );
+    }
   });
 }
 
@@ -138,23 +163,29 @@ export function getWaveIntermissionMs(
   wave: WaveConfig
 ): number {
   if (wave.intermissionMs !== undefined) return wave.intermissionMs;
+  // ADR-005：第 1 波省略 intermissionMs 時預設 0（直接開始），其餘波次沿用 defaultIntermissionMs。
   return wave.waveNumber === 1 ? 0 : waves.defaultIntermissionMs;
 }
 
 /**
  * 決定性展開單一波次的待生成佇列（依 seed + waveNumber 選擇未固定生成點）。
+ * Boss 波次中，isBoss 敵人的生成延遲不早於 bossIntroDelayMs。
  */
 export function buildWavePendingSpawns(
   wave: WaveConfig,
   arena: ResolvedArena,
-  runSeed: number
+  runSeed: number,
+  enemyById?: ReadonlyMap<string, Enemy>
 ): PendingSpawnEntry[] {
   const waveSeed =
     ((runSeed ^ Math.imul(wave.waveNumber, 2654435761)) + 0x9e3779b9) >>> 0;
   const rng = createRng(waveSeed);
   const entries: PendingSpawnEntry[] = [];
+  const bossIntroDelay =
+    wave.isBossWave === true ? (wave.bossIntroDelayMs ?? 0) : 0;
 
   for (const group of wave.spawns) {
+    const isBossEnemy = enemyById?.get(group.enemyId)?.isBoss === true;
     for (let i = 0; i < group.count; i += 1) {
       let chosenPoint: ArenaSpawnPoint;
       if (group.spawnPointId !== undefined) {
@@ -169,11 +200,14 @@ export function buildWavePendingSpawns(
         chosenPoint = candidates[idx]!;
       }
 
+      const rawDelay = group.delayMs + i * group.staggerMs;
       entries.push({
         enemyId: group.enemyId,
         spawnPointId: chosenPoint.id,
         zoneId: chosenPoint.zoneId,
-        delayRemainingMs: group.delayMs + i * group.staggerMs
+        delayRemainingMs: isBossEnemy
+          ? Math.max(rawDelay, bossIntroDelay)
+          : rawDelay
       });
     }
   }

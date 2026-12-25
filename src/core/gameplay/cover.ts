@@ -45,6 +45,8 @@ export interface ResolvedArena {
     readonly yaw: number;
   };
   readonly zoneIds: ReadonlySet<string>;
+  /** 各分區水平範圍（S-007：補給點 zoneId 座標檢查用）。 */
+  readonly zoneBoundsById: ReadonlyMap<string, HorizontalBounds>;
   readonly spawnPoints: ReadonlyArray<ArenaSpawnPoint>;
   readonly spawnPointsById: ReadonlyMap<string, ArenaSpawnPoint>;
   readonly spawnPointsByZone: ReadonlyMap<string, ReadonlyArray<ArenaSpawnPoint>>;
@@ -238,6 +240,7 @@ export function resolveArenaConfig(arena: ArenaConfig): ResolvedArena {
       yaw: ps.yaw ?? 0
     },
     zoneIds,
+    zoneBoundsById,
     spawnPoints: arena.spawnPoints,
     spawnPointsById,
     spawnPointsByZone: spawnPointsByZoneMut,

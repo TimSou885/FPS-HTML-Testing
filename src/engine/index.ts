@@ -15,6 +15,8 @@ export {
 export type { EnemyVisuals } from './enemy-visuals';
 export { createCoverVisuals } from './cover-visuals';
 export type { CoverVisuals } from './cover-visuals';
+export { createPickupVisuals } from './pickup-visuals';
+export type { PickupVisuals } from './pickup-visuals';
 export { createFirstPersonView } from './first-person-view';
 export type {
   FirstPersonStatus,

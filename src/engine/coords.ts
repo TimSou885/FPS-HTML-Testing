@@ -119,6 +119,15 @@ function interpolateEnemies(
           : {}),
         ...(nextEnemy.attackState !== undefined
           ? { attackState: nextEnemy.attackState }
+          : {}),
+        ...(nextEnemy.isBoss !== undefined
+          ? { isBoss: nextEnemy.isBoss }
+          : {}),
+        ...(nextEnemy.phaseIndex !== undefined
+          ? { phaseIndex: nextEnemy.phaseIndex }
+          : {}),
+        ...(nextEnemy.totalPhases !== undefined
+          ? { totalPhases: nextEnemy.totalPhases }
           : {})
       });
     })
@@ -206,6 +215,8 @@ export function interpolateSnapshots(
     ...(next.hitmarker !== undefined ? { hitmarker: next.hitmarker } : {}),
     ...(next.wave !== undefined ? { wave: next.wave } : {}),
     ...(next.covers !== undefined ? { covers: next.covers } : {}),
-    ...(next.arenaId !== undefined ? { arenaId: next.arenaId } : {})
+    ...(next.arenaId !== undefined ? { arenaId: next.arenaId } : {}),
+    ...(next.pickups !== undefined ? { pickups: next.pickups } : {}),
+    ...(next.boss !== undefined ? { boss: next.boss } : {})
   });
 }

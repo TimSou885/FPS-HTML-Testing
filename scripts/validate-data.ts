@@ -45,7 +45,7 @@ const enemyIds = uniqueIds('enemies', enemies);
 const assetIds = new Set(Object.keys(manifest?.assets ?? {}));
 
 for (const row of [...items, ...enemies]) {
-  if (!assetIds.has(row.spriteId)) {
+  if (row.spriteId !== undefined && !assetIds.has(row.spriteId)) {
     errors.push(`${row.id}: missing asset "${row.spriteId}"`);
   }
   if (!Object.hasOwn(zh, row.nameKey)) {

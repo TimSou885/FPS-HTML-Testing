@@ -23,10 +23,17 @@ export const DropSchema = z.strictObject({
 export const EnemySchema = z.strictObject({
   id: IdSchema,
   nameKey: z.string().min(1),
-  spriteId: AssetIdSchema,
+  /** 可選：S-002 沿用程序化 3D 幾何體佔位時可省略；若提供，必須存在於 assets/manifest.json。 */
+  spriteId: AssetIdSchema.optional(),
   hp: z.number().int().positive(),
   attack: z.number().nonnegative(),
   speed: z.number().nonnegative(),
+  /** 可選：受擊與接觸半徑（世界單位）。 */
+  radius: z.number().positive().optional(),
+  /** 可選：攻擊或接觸傷害距離（世界單位）。 */
+  attackRange: z.number().positive().optional(),
+  /** 可選：兩次攻擊之間的冷卻（毫秒）。 */
+  attackCooldownMs: z.number().int().positive().optional(),
   drops: z.array(DropSchema)
 });
 

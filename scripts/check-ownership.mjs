@@ -25,7 +25,7 @@ const rules = {
   // specs/audio/ 依 onboarding 需求一併授權。
   // assets/raw/ 依管線實際寫入位置拆分：audio 只用 audio/、audio-out/、audition/ 三個子目錄。
   audio: [
-    'assets/audio/', 'assets/audio-reports/', 'assets/specs/',
+    'assets/audio/', 'assets/audio-reports/', 'assets/specs/', 'assets/approvals.json',
     'assets/raw/audio/', 'assets/raw/audio-out/', 'assets/raw/audition/',
     'scripts/audio-pipeline/',
     'docs/quality/AUDIO_GUIDE.md', 'docs/quality/AUDIO_QUALITY.md',
@@ -52,8 +52,8 @@ const rules = {
 // art 仍擁有 assets/ 其他子目錄（含 assets/manifest.json、assets/art-reports/）
 // 與 assets/raw/ 中非音訊的部分；音訊專用目錄只屬 audio。
 // assets/art-reports/ 由 art 與 art-review 共用（reviewer 的技術報告來源）。
-// assets/approvals.json（scripts/3d-pipeline/approve.mjs 寫入）目前只有 art 可提交；
-// audio 與 art-review 尚未授權，待 Producer／Owner 決定後再補。
+// assets/approvals.json（scripts/3d-pipeline/approve.mjs 寫入）開放給 art（assets/）與 audio；
+// art-review／review 依規範禁止執行 approve.mjs 或改 approvals.json，故不授權。
 // assets/specs/ 不排除：verify-audio.mjs 會跳過 type 不是 audio 的 spec，代表此目錄可能共用。
 const excluded = {
   art: [

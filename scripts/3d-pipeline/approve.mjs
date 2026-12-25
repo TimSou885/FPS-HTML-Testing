@@ -1,13 +1,15 @@
 #!/usr/bin/env node
-// S-005 共用核准紀錄（Art Director、Audio Director、Art Quality Reviewer）。
-// 用法：node scripts/3d-pipeline/approve.mjs <assetId> --quote "<Owner 原話>" [--by <role>] [--revoke]
+// S-005 共用核准紀錄（Art Director、Audio Director）。
+// 用法：node scripts/3d-pipeline/approve.mjs "<Owner 原話>" <assetId> [--by <role>] [--revoke]
+//       node scripts/3d-pipeline/approve.mjs <assetId> --quote "<Owner 原話>" [--by <role>] [--revoke]
 // 寫入 assets/approvals.json；以 assetId 為 key 合併，其他資產與其他角色的紀錄一律保留。
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const APPROVALS = 'assets/approvals.json';
-const USAGE = `用法: node scripts/3d-pipeline/approve.mjs <assetId> --quote "<Owner 原話>" [--by <art|audio|art-review|review|owner>] [--revoke]
+const USAGE = `用法: node scripts/3d-pipeline/approve.mjs "<Owner 原話>" <assetId> [--by <art|audio|owner>] [--revoke]
+       node scripts/3d-pipeline/approve.mjs <assetId> --quote "<Owner 原話>" [--by <art|audio|owner>] [--revoke]
        node scripts/3d-pipeline/approve.mjs --help
 
 記錄 Owner 對資產的核准（或撤回）原話，以及核准當下資產檔案的 SHA-256。
@@ -81,11 +83,21 @@ function main() {
     console.log(USAGE);
     return;
   }
-  if (options.positional.length !== 1) throw new UsageError('需要且只接受一個 assetId');
-  const [id] = options.positional;
+  let id;
+  let quote = options.quote;
+  if (options.positional.length === 2) {
+    if (quote !== undefined) {
+      throw new UsageError('請擇一使用 "<Owner 原話>" <assetId> 或 <assetId> --quote "<Owner 原話>"');
+    }
+    [quote, id] = options.positional;
+  } else if (options.positional.length === 1) {
+    [id] = options.positional;
+  } else {
+    throw new UsageError('需要 "<Owner 原話>" <assetId> 或 <assetId> --quote "<Owner 原話>"');
+  }
   if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new UsageError(`assetId 格式錯誤: ${id}`);
-  if (typeof options.quote !== 'string' || !options.quote.trim()) {
-    throw new UsageError('缺少 --quote "<Owner 原話>"（Owner 同意或撤回的原話必須逐字記錄）');
+  if (typeof quote !== 'string' || !quote.trim()) {
+    throw new UsageError('缺少 Owner 原話（須以位置參數或 --quote "<Owner 原話>" 逐字記錄）');
   }
   if (options.by !== undefined && !/^[a-z][a-z-]*$/.test(options.by)) throw new UsageError(`--by 格式錯誤: ${options.by}`);
 
@@ -101,7 +113,7 @@ function main() {
   const entry = {
     assetId: id,
     status: options.revoke ? 'revoked' : 'approved',
-    quote: options.quote,
+    quote,
     ...(options.by ? { by: options.by } : {}),
     recordedAt: new Date().toISOString(),
     spec: { path: specFile, sha256: sha256(specFile) },

@@ -2,10 +2,17 @@ export {
   FIXED_STEP_MS,
   MAX_STEPS_PER_ADVANCE,
   MOVE_SPEED,
+  SPRINT_SPEED_MULTIPLIER,
+  JUMP_VELOCITY,
+  GRAVITY,
   EYE_HEIGHT,
   PLAYER_FIRE_DAMAGE,
   PLAYER_FIRE_COOLDOWN_MS,
   ENEMY_HEIGHT,
+  ENEMY_HEAD_HEIGHT,
+  ENEMY_HEAD_RADIUS,
+  COMBO_WINDOW_MS,
+  HITMARKER_DURATION_MS,
   createGameSession
 } from './session';
 export type {
@@ -13,3 +20,4 @@ export type {
   GameplaySession,
   GameplaySessionOptions
 } from './session';
+export { DEFAULT_WEAPONS_CONFIG } from './weapons';

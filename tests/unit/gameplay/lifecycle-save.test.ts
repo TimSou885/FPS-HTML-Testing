@@ -145,7 +145,8 @@ describe('S-003 simulation freeze in title, paused, and game-over', () => {
     const { session } = makeStartedSession({
       initialEnemies: [{ enemyId: 'drone_basic', x: 4, y: 0, z: 0 }]
     });
-    // Kill single enemy in 3 shots
+    // Aim at torso (S-004 pitch=0 hits head zone) and kill single enemy in 3 body shots
+    session.dispatch({ type: 'player.look', yaw: 0, pitch: -0.15 });
     for (let i = 0; i < 3; i += 1) {
       expect(session.dispatch({ type: 'player.fire' })).toEqual({ ok: true });
       if (i < 2) stepFrames(session, 20);

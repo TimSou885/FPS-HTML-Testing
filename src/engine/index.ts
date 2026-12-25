@@ -8,6 +8,7 @@ export type { CameraPose, Vec3 } from './coords';
 export {
   ENEMY_VISUAL_HEIGHT,
   ENEMY_HIT_FLASH_MS,
+  ENEMY_HEADSHOT_FLASH_MS,
   ENEMY_DEFEAT_DURATION_MS,
   createEnemyVisuals
 } from './enemy-visuals';

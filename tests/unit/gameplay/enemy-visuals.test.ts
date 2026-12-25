@@ -242,3 +242,54 @@ describe('S-003 enemy visuals sync & cleanup on restart, load, pause, and reset'
     visuals.dispose();
   });
 });
+
+describe('S-004 enemy head alignment and headshot visual feedback', () => {
+  it('aligns head mesh to EnemySnapshot.headHeight and triggers distinct headshot flash', () => {
+    const scene = new Scene();
+    const visuals = createEnemyVisuals(scene);
+
+    const target: EnemySnapshot = {
+      instanceId: 'e_hs',
+      enemyId: 'drone_basic',
+      x: 8,
+      y: 0,
+      z: 0,
+      radius: 0.6,
+      hp: 30,
+      maxHp: 30,
+      headHeight: 1.48
+    };
+
+    visuals.sync(makeSnapshot(1, [target]), 16);
+    const group = scene.children[0]!;
+    const headMesh = group.children[1]!;
+    expect(headMesh.position.y).toBeCloseTo(1.48, 4);
+
+    // Body hit -> regular flash, not headshot flash
+    visuals.sync(
+      makeSnapshot(2, [{ ...target, hp: 20, lastHitZone: 'body' }]),
+      16
+    );
+    expect(visuals.isFlashing('e_hs')).toBe(true);
+    expect(visuals.isHeadshotFlashing('e_hs')).toBe(false);
+
+    // Headshot hit -> distinct headshot flash
+    visuals.sync(
+      makeSnapshot(3, [{ ...target, hp: 10, lastHitZone: 'head' }]),
+      16
+    );
+    expect(visuals.isFlashing('e_hs')).toBe(true);
+    expect(visuals.isHeadshotFlashing('e_hs')).toBe(true);
+
+    // After flash expires -> both clear
+    visuals.sync(
+      makeSnapshot(4, [{ ...target, hp: 10, lastHitZone: 'head' }]),
+      ENEMY_HIT_FLASH_MS * 2
+    );
+    expect(visuals.isFlashing('e_hs')).toBe(false);
+    expect(visuals.isHeadshotFlashing('e_hs')).toBe(false);
+
+    visuals.dispose();
+    expect(scene.children).toHaveLength(0);
+  });
+});

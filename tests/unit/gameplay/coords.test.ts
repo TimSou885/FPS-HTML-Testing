@@ -100,3 +100,80 @@ describe('snapshot interpolation', () => {
     expect(interpolateSnapshots(prev, jump, 0.5).player.x).toBe(7);
   });
 });
+
+describe('S-004 camera eyeHeight and recoil pose', () => {
+  it('uses eyeHeight when provided to reflect jump height', () => {
+    const pose = firstPersonCameraPose(
+      snap(0, { x: 1, y: 2, z: 2.4, eyeHeight: 2.4 }).player
+    );
+    expect(pose.position).toEqual({ x: 1, y: 2.4, z: -2 });
+  });
+
+  it('applies read-only weapon recoilPitch and recoilYaw offsets to camera direction', () => {
+    const base = firstPersonCameraPose(snap(0, { facing: 0, pitch: 0 }).player);
+    const kicked = firstPersonCameraPose(
+      snap(1, {
+        facing: 0,
+        pitch: 0,
+        weapon: Object.freeze({
+          weaponId: 'tactical_pistol',
+          fireMode: 'semi',
+          ammoInMag: 11,
+          magazineSize: 12,
+          reserveAmmo: 48,
+          reloading: false,
+          reloadProgress: 0,
+          spread: 0.01,
+          recoilPitch: 0.05,
+          recoilYaw: 0.02,
+          loadout: Object.freeze([])
+        })
+      }).player
+    );
+    expect(kicked.direction.y).toBeGreaterThan(base.direction.y);
+    expect(kicked.direction.y).toBeCloseTo(Math.sin(0.05), 6);
+    expect(kicked.direction.z).toBeCloseTo(-Math.sin(0.02) * Math.cos(0.05), 6);
+  });
+
+  it('interpolates eyeHeight and weapon recoil across consecutive ticks', () => {
+    const prev = snap(1, {
+      z: 1.6,
+      eyeHeight: 1.6,
+      weapon: Object.freeze({
+        weaponId: 'tactical_pistol',
+        fireMode: 'semi',
+        ammoInMag: 11,
+        magazineSize: 12,
+        reserveAmmo: 48,
+        reloading: false,
+        reloadProgress: 0,
+        spread: 0.02,
+        recoilPitch: 0.04,
+        recoilYaw: -0.02,
+        loadout: Object.freeze([])
+      })
+    });
+    const next = snap(2, {
+      z: 2.0,
+      eyeHeight: 2.0,
+      weapon: Object.freeze({
+        weaponId: 'tactical_pistol',
+        fireMode: 'semi',
+        ammoInMag: 11,
+        magazineSize: 12,
+        reserveAmmo: 48,
+        reloading: false,
+        reloadProgress: 0,
+        spread: 0.01,
+        recoilPitch: 0.02,
+        recoilYaw: 0,
+        loadout: Object.freeze([])
+      })
+    });
+    const mid = interpolateSnapshots(prev, next, 0.5);
+    expect(mid.player.eyeHeight).toBeCloseTo(1.8, 6);
+    expect(mid.player.weapon?.recoilPitch).toBeCloseTo(0.03, 6);
+    expect(mid.player.weapon?.recoilYaw).toBeCloseTo(-0.01, 6);
+    expect(mid.player.weapon?.spread).toBeCloseTo(0.015, 6);
+  });
+});

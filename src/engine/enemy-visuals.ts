@@ -11,17 +11,19 @@ import type { EnemySnapshot, GameSnapshot } from '../contracts/game';
 import { coreToThree } from './coords';
 
 /**
- * S-002 / S-003 程序化敵人 3D 佔位視覺（依 docs/ART_GUIDE.md）。
+ * S-002 / S-003 / S-004 程序化敵人 3D 佔位視覺（依 docs/ART_GUIDE.md）。
  * - 軀幹：CapsuleGeometry 深洋紅 #C2185B，水平半徑嚴格對齊 EnemySnapshot.radius。
- * - 頭部標記：SphereGeometry 亮粉紅 #FF4FA3（含少量 emissive）。
+ * - 頭部標記：SphereGeometry 亮粉紅 #FF4FA3（含少量 emissive），高度對齊 EnemySnapshot.headHeight。
  * - 底座環：TorusGeometry 亮粉紅 #FF4FA3，半徑對齊 EnemySnapshot.radius。
- * - 受擊閃白：切換共用高明度閃白材質（#FFFFFF / emissive #FFF36A），持續 100 ms。
+ * - 受擊閃白：一般命中切換閃白材質（#FFFFFF / emissive #FFF36A），持續 100 ms；
+ *   爆頭命中（lastHitZone === 'head'）頭部切換高明度金黃閃爍材質（#FFF36A），持續 140 ms。
  * - 擊敗回饋：縮小並淡出 200 ms 後移除並釋放獨立克隆材質。
  * - S-003：重開、讀檔或階段重置時立即清空活動與擊敗殘影並釋放資源，paused 階段凍結視覺計時。
  */
 
 export const ENEMY_VISUAL_HEIGHT = 1.7;
 export const ENEMY_HIT_FLASH_MS = 100;
+export const ENEMY_HEADSHOT_FLASH_MS = 140;
 export const ENEMY_DEFEAT_DURATION_MS = 200;
 
 const UNIT_CAPSULE_LENGTH = 0.85;
@@ -39,6 +41,7 @@ interface ActiveEntry {
   readonly ring: Mesh;
   lastHp: number;
   flashRemainingMs: number;
+  headshotFlash: boolean;
 }
 
 interface DyingEntry {
@@ -53,6 +56,7 @@ export interface EnemyVisuals {
   activeCount(): number;
   dyingCount(): number;
   isFlashing(instanceId: string): boolean;
+  isHeadshotFlashing(instanceId: string): boolean;
   dispose(): void;
 }
 
@@ -75,7 +79,12 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
   const flashMaterial = new MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xfff36a,
-    emissiveIntensity: 0.85
+    emissiveIntensity: 0.7
+  });
+  const headshotFlashMaterial = new MeshStandardMaterial({
+    color: 0xfff36a,
+    emissive: 0xfff36a,
+    emissiveIntensity: 1.0
   });
 
   const active = new Map<string, ActiveEntry>();
@@ -96,7 +105,7 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
     body.position.y = ENEMY_VISUAL_HEIGHT / 2;
 
     const head = new Mesh(headGeometry, headMaterial);
-    head.position.y = HEAD_Y;
+    head.position.y = enemy.headHeight ?? HEAD_Y;
 
     const ring = new Mesh(ringGeometry, ringMaterial);
     ring.rotation.x = Math.PI / 2;
@@ -112,7 +121,8 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
       head,
       ring,
       lastHp: enemy.hp,
-      flashRemainingMs: 0
+      flashRemainingMs: 0,
+      headshotFlash: false
     };
   }
 
@@ -149,12 +159,24 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
       ENEMY_VISUAL_HEIGHT / UNIT_CAPSULE_HEIGHT,
       enemy.radius
     );
+    entry.head.position.y = enemy.headHeight ?? HEAD_Y;
     entry.ring.scale.set(enemy.radius, enemy.radius, 1);
   }
 
-  function setFlash(entry: ActiveEntry, flashing: boolean): void {
-    entry.body.material = flashing ? flashMaterial : bodyMaterial;
-    entry.head.material = flashing ? flashMaterial : headMaterial;
+  function setFlash(
+    entry: ActiveEntry,
+    flashing: boolean,
+    headshot: boolean
+  ): void {
+    if (!flashing) {
+      entry.body.material = bodyMaterial;
+      entry.head.material = headMaterial;
+      entry.headshotFlash = false;
+      return;
+    }
+    entry.body.material = flashMaterial;
+    entry.head.material = headshot ? headshotFlashMaterial : flashMaterial;
+    entry.headshotFlash = headshot;
   }
 
   function startDefeat(entry: ActiveEntry): void {
@@ -224,18 +246,21 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
         entry = createEntry(enemy);
         active.set(enemy.instanceId, entry);
       } else if (enemy.hp < entry.lastHp) {
-        entry.flashRemainingMs = ENEMY_HIT_FLASH_MS;
-        setFlash(entry, true);
+        const isHeadshot = enemy.lastHitZone === 'head';
+        entry.flashRemainingMs = isHeadshot
+          ? ENEMY_HEADSHOT_FLASH_MS
+          : ENEMY_HIT_FLASH_MS;
+        setFlash(entry, true, isHeadshot);
       } else if (enemy.hp > entry.lastHp && entry.flashRemainingMs > 0) {
         entry.flashRemainingMs = 0;
-        setFlash(entry, false);
+        setFlash(entry, false, false);
       }
       entry.lastHp = enemy.hp;
 
       if (entry.flashRemainingMs > 0 && dtMs > 0) {
         entry.flashRemainingMs = Math.max(0, entry.flashRemainingMs - dtMs);
         if (entry.flashRemainingMs === 0) {
-          setFlash(entry, false);
+          setFlash(entry, false, false);
         }
       }
 
@@ -266,6 +291,7 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
     headMaterial.dispose();
     ringMaterial.dispose();
     flashMaterial.dispose();
+    headshotFlashMaterial.dispose();
   }
 
   return {
@@ -275,6 +301,10 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
     dyingCount: () => dying.length,
     isFlashing: (instanceId: string) =>
       (active.get(instanceId)?.flashRemainingMs ?? 0) > 0,
+    isHeadshotFlashing: (instanceId: string) => {
+      const entry = active.get(instanceId);
+      return entry !== undefined && entry.flashRemainingMs > 0 && entry.headshotFlash;
+    },
     dispose
   };
 }

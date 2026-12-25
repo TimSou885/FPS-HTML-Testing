@@ -1,0 +1,169 @@
+{
+  "assetId": "weapon_assault_rifle",
+  "pass": true,
+  "errors": [],
+  "warnings": [
+    "assets/models/weapons/weapon_assault_rifle.glb 引擎須支援: EXT_texture_webp"
+  ],
+  "art": {
+    "category": "weapon",
+    "priority": "key",
+    "sizeMeters": [
+      0.314,
+      0.322,
+      0.835
+    ],
+    "pivot": "custom",
+    "collider": "none",
+    "clips": [
+      "Fire",
+      "Reload"
+    ],
+    "events": [
+      {
+        "clip": "Fire",
+        "event": "muzzle_flash",
+        "seconds": 0.033
+      },
+      {
+        "clip": "Fire",
+        "event": "shell_eject",
+        "seconds": 0.067
+      },
+      {
+        "clip": "Reload",
+        "event": "mag_out",
+        "seconds": 0.433
+      },
+      {
+        "clip": "Reload",
+        "event": "mag_in",
+        "seconds": 1.267
+      },
+      {
+        "clip": "Reload",
+        "event": "bolt_release",
+        "seconds": 1.533
+      }
+    ],
+    "candidates": [
+      {
+        "source": "assets/raw/art/weapon_assault_rifle/candidate_b_cqb_compact.glb",
+        "verdict": "selected",
+        "reason": "Owner Chin Hou selected Candidate B (khaki/FDE two-tone suppressed CQB) on 2026-12-25 for strongest silhouette and two-tone material contrast."
+      },
+      {
+        "source": "assets/raw/art/weapon_assault_rifle/candidate_a_carbine.glb",
+        "verdict": "rejected",
+        "reason": "Gunmetal standard carbine had lower visual contrast and flatter stock silhouette compared to Candidate B."
+      },
+      {
+        "source": "assets/raw/art/weapon_assault_rifle/candidate_c_heavy_marksman.glb",
+        "verdict": "rejected",
+        "reason": "Olive heavy rifle was longer and closer to the 6,000-triangle budget before adding first-person tactical arms."
+      }
+    ]
+  },
+  "clips": {
+    "Fire": 0.3,
+    "Reload": 2
+  },
+  "events": [
+    {
+      "clip": "Fire",
+      "event": "muzzle_flash",
+      "seconds": 0.033
+    },
+    {
+      "clip": "Fire",
+      "event": "shell_eject",
+      "seconds": 0.067
+    },
+    {
+      "clip": "Reload",
+      "event": "mag_out",
+      "seconds": 0.433
+    },
+    {
+      "clip": "Reload",
+      "event": "mag_in",
+      "seconds": 1.267
+    },
+    {
+      "clip": "Reload",
+      "event": "bolt_release",
+      "seconds": 1.533
+    }
+  ],
+  "files": [
+    {
+      "path": "assets/models/weapons/weapon_assault_rifle.glb",
+      "sha256": "42828b971b88feb4a6d7506a5e927147ca7db2cebb5fd9f97654f1e19c6f6e1f",
+      "bytes": 546412,
+      "triangles": 5960,
+      "drawCalls": 3,
+      "min": [
+        -0.13398960805596957,
+        -0.15699573244414947,
+        -0.2689550182644305
+      ],
+      "max": [
+        0.18010270852735955,
+        0.16450001182856563,
+        0.5657999974220753
+      ],
+      "size": [
+        0.31409231658332915,
+        0.3214957442727151,
+        0.8347550156865058
+      ],
+      "materials": 3,
+      "textures": [
+        {
+          "name": "weapon_normal",
+          "type": "webp",
+          "width": 512,
+          "height": 512
+        },
+        {
+          "name": "weapon_basecolor",
+          "type": "webp",
+          "width": 512,
+          "height": 512
+        },
+        {
+          "name": "weapon_mr",
+          "type": "webp",
+          "width": 512,
+          "height": 512
+        },
+        {
+          "name": "arms_normal",
+          "type": "webp",
+          "width": 512,
+          "height": 512
+        },
+        {
+          "name": "arms_basecolor",
+          "type": "webp",
+          "width": 512,
+          "height": 512
+        },
+        {
+          "name": "arms_mr",
+          "type": "webp",
+          "width": 512,
+          "height": 512
+        }
+      ],
+      "clips": {
+        "Fire": 0.3,
+        "Reload": 2
+      },
+      "bones": 9,
+      "requiredExtensions": [
+        "EXT_texture_webp"
+      ]
+    }
+  ]
+}

@@ -1,4 +1,16 @@
 {
   "version": 1,
-  "assets": {}
+  "assets": {
+    "models/weapons/weapon_assault_rifle": {
+      "kind": "models",
+      "group": "weapons",
+      "sources": [
+        {
+          "path": "/models/weapons/weapon_assault_rifle.glb",
+          "bytes": 546412,
+          "hash": "42828b971b88feb4"
+        }
+      ]
+    }
+  }
 }

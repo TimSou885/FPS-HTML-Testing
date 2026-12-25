@@ -92,6 +92,80 @@ describe('InputModel：S-004 開火扳機、衝刺、跳躍、換彈與切槍', 
     expect(weaponSlotIndexFromKey('Digit2')).toBe(1);
     expect(weaponSlotIndexFromKey('KeyW')).toBe(-1);
   });
+
+  it('按住連發時停用再啟用，重新啟用後第一次 drain 仍送出 release（不卡連發）', () => {
+    const model = new InputModel();
+    model.pressFire('mouse');
+    expect(fires(model.drain())).toEqual([{ type: 'player.fire', trigger: 'press' }]);
+    expect(fires(model.drain())).toEqual([{ type: 'player.fire', trigger: 'hold' }]);
+
+    model.setEnabled(false);
+    model.setEnabled(true);
+    expect(fires(model.drain())).toEqual([{ type: 'player.fire', trigger: 'release' }]);
+    expect(fires(model.drain())).toEqual([]);
+  });
+
+  it('觸控來源按住時停用再啟用同樣保留 release；停用期間 drain 也會送出 release', () => {
+    const model = new InputModel();
+    model.pressFire('touch');
+    model.drain();
+    model.setEnabled(false);
+    model.setEnabled(true);
+    expect(fires(model.drain())).toEqual([{ type: 'player.fire', trigger: 'release' }]);
+
+    model.pressFire('touch');
+    model.drain();
+    model.setEnabled(false);
+    expect(fires(model.drain())).toEqual([{ type: 'player.fire', trigger: 'release' }]);
+    model.setEnabled(true);
+    expect(fires(model.drain())).toEqual([]);
+  });
+
+  it('重新啟用後、drain 前再次按下開火：先送舊 release，再送新 press，不會卡住或幻影 hold', () => {
+    const model = new InputModel();
+    model.pressFire('mouse');
+    model.drain();
+    model.setEnabled(false);
+    model.setEnabled(true);
+    model.pressFire('mouse');
+    expect(fires(model.drain())).toEqual([
+      { type: 'player.fire', trigger: 'release' },
+      { type: 'player.fire', trigger: 'press' }
+    ]);
+    expect(fires(model.drain())).toEqual([{ type: 'player.fire', trigger: 'hold' }]);
+    model.releaseFire('mouse');
+    expect(fires(model.drain())).toEqual([{ type: 'player.fire', trigger: 'release' }]);
+    expect(fires(model.drain())).toEqual([]);
+
+    // 重新啟用後快速點一下（press + release）
+    model.pressFire('mouse');
+    model.drain();
+    model.setEnabled(false);
+    model.setEnabled(true);
+    model.pressFire('mouse');
+    model.releaseFire('mouse');
+    expect(fires(model.drain())).toEqual([
+      { type: 'player.fire', trigger: 'release' },
+      { type: 'player.fire', trigger: 'press' },
+      { type: 'player.fire', trigger: 'release' }
+    ]);
+    expect(fires(model.drain())).toEqual([]);
+  });
+
+  it('停用期間放開扳機不會重複或遺失 release；未按住時停用不會憑空送 release', () => {
+    const model = new InputModel();
+    model.pressFire('mouse');
+    model.drain();
+    model.setEnabled(false);
+    model.releaseFire('mouse');
+    model.setEnabled(true);
+    expect(fires(model.drain())).toEqual([{ type: 'player.fire', trigger: 'release' }]);
+    expect(fires(model.drain())).toEqual([]);
+
+    model.setEnabled(false);
+    model.setEnabled(true);
+    expect(fires(model.drain())).toEqual([]);
+  });
 });
 
 describe('createPlayerInput：S-004 桌面與觸控輸入控制', () => {
@@ -292,5 +366,53 @@ describe('createPlayerInput：S-004 桌面與觸控輸入控制', () => {
     expect(doc.body.find((el) => el.dataset.inputFire === 'true')).toBeNull();
     expect(surface.listenerCount()).toBe(0);
     expect(doc.defaultView.listenerCount()).toBe(0);
+  });
+
+  it('桌面按住左鍵連發時 setEnabled(false)→(true)，重新啟用後 drain 送出 release，之後 pointerup 不重複', () => {
+    const { surface, input } = setup();
+    input.drain();
+    surface.dispatch('pointerdown', { pointerType: 'mouse', button: 0, pointerId: 1, clientX: 50, clientY: 50 });
+    expect(fires(input.drain())).toEqual([{ type: 'player.fire', trigger: 'press' }]);
+    expect(fires(input.drain())).toEqual([{ type: 'player.fire', trigger: 'hold' }]);
+
+    input.setEnabled(false);
+    input.setEnabled(true);
+    surface.dispatch('pointerup', { pointerType: 'mouse', button: 0, pointerId: 1 });
+    expect(fires(input.drain())).toEqual([{ type: 'player.fire', trigger: 'release' }]);
+    expect(fires(input.drain())).toEqual([]);
+    input.detach();
+  });
+
+  it('觸控按住開火鈕時停用再啟用，重新啟用後 drain 送出 release', () => {
+    const { input, fireBtn } = setup();
+    input.drain();
+    fireBtn!.dispatch('pointerdown', { pointerType: 'touch', pointerId: 40 });
+    expect(fires(input.drain())).toEqual([{ type: 'player.fire', trigger: 'press' }]);
+    expect(fires(input.drain())).toEqual([{ type: 'player.fire', trigger: 'hold' }]);
+
+    input.setEnabled(false);
+    fireBtn!.dispatch('pointerup', { pointerType: 'touch', pointerId: 40 });
+    input.setEnabled(true);
+    expect(fires(input.drain())).toEqual([{ type: 'player.fire', trigger: 'release' }]);
+    expect(fires(input.drain())).toEqual([]);
+    input.detach();
+  });
+
+  it('重新啟用後立即再次按左鍵：先 release 再 press，放開後送 release', () => {
+    const { surface, input } = setup();
+    input.drain();
+    surface.dispatch('pointerdown', { pointerType: 'mouse', button: 0, pointerId: 1, clientX: 50, clientY: 50 });
+    input.drain();
+    input.setEnabled(false);
+    input.setEnabled(true);
+    surface.dispatch('pointerdown', { pointerType: 'mouse', button: 0, pointerId: 2, clientX: 50, clientY: 50 });
+    expect(fires(input.drain())).toEqual([
+      { type: 'player.fire', trigger: 'release' },
+      { type: 'player.fire', trigger: 'press' }
+    ]);
+    surface.dispatch('pointerup', { pointerType: 'mouse', button: 0, pointerId: 2 });
+    expect(fires(input.drain())).toEqual([{ type: 'player.fire', trigger: 'release' }]);
+    expect(fires(input.drain())).toEqual([]);
+    input.detach();
   });
 });

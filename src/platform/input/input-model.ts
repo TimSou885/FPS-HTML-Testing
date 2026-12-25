@@ -67,6 +67,8 @@ export class InputModel {
   private pendingWeaponId: string | null = null;
   private pendingFirePress = false;
   private pendingFireRelease = false;
+  /** 因停用輸入而中斷的扳機：須在下一次新 press 之前先送出的 release。 */
+  private releaseBeforePress = false;
   private lastMove: { x: number; y: number } | null = null;
   private lastSprint = false;
   private enabled = true;
@@ -90,11 +92,22 @@ export class InputModel {
     return this.enabled;
   }
 
-  /** 停用時清空所有輸入；重新啟用後第一次 drain 會補送 player.move (0, 0)。 */
+  /**
+   * 停用時清空所有輸入；重新啟用後第一次 drain 會補送 player.move (0, 0)。
+   * 若停用時扳機仍按住（或已有尚未送出的 release），保留一次 trigger: 'release'，
+   * 重新啟用不會清掉它，下一次 drain 會送出 release，避免連發武器卡住。
+   */
   setEnabled(enabled: boolean): void {
     if (this.enabled === enabled) return;
+    const hadHeldFire = this.fireHoldSources.size > 0;
+    const hadPendingRelease = this.pendingFireRelease || this.releaseBeforePress;
     this.enabled = enabled;
     this.clearAll(false);
+    if (!enabled && (hadHeldFire || hadPendingRelease)) {
+      this.releaseBeforePress = true;
+    } else if (enabled && hadPendingRelease) {
+      this.releaseBeforePress = true;
+    }
     if (!enabled) {
       this.lastMove = null;
       this.lastSprint = false;
@@ -224,7 +237,8 @@ export class InputModel {
       this.pendingFireRelease = true;
     } else {
       this.fireHoldSources.clear();
-      this.pendingFireRelease = false;
+      // 失焦等清空不應丟掉因停用而保留的 release。
+      if (!this.releaseBeforePress) this.pendingFireRelease = false;
     }
   }
 
@@ -308,6 +322,12 @@ export class InputModel {
     const pushFire = (trigger: FireTrigger): void => {
       commands.push({ type: 'player.fire', trigger });
     };
+
+    // 停用期間中斷的扳機：先送 release 結束舊的連發，再處理重新啟用後的新 press。
+    if (this.releaseBeforePress) {
+      pushFire('release');
+      this.releaseBeforePress = false;
+    }
 
     if (this.pendingFirePress) {
       pushFire('press');

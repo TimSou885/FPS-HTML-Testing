@@ -322,6 +322,20 @@ describe('createCombatHud', () => {
     vi.advanceTimersByTime(100);
     expect(hitmarker.dataset.active).toBeUndefined();
 
+    // 快照驅動擊殺標記
+    hud.update(makeSnapshot({ hitmarker: { kind: 'kill', remainingMs: 140, seq: 3 } }));
+    expect(hitmarker.dataset.active).toBe('true');
+    expect(hitmarker.dataset.kind).toBe('kill');
+    expect(headshot.style.display).toBe('none');
+    hud.update(makeSnapshot({ hitmarker: null }));
+
+    // 事件驅動擊殺（enemy.defeated 非爆頭）
+    bus.emit('enemy.defeated', { enemyId: 'drone_basic', x: 0, y: 0, instanceId: 'e-1' });
+    expect(hitmarker.dataset.active).toBe('true');
+    expect(hitmarker.dataset.kind).toBe('kill');
+    vi.advanceTimersByTime(100);
+    expect(hitmarker.dataset.active).toBeUndefined();
+
     hud.dispose();
   });
 });

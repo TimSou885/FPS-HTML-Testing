@@ -5,6 +5,11 @@ import {
 } from '../contracts/save';
 import type { SaveRunState, SaveV1 } from '../contracts/schemas';
 import { detectLocale, t, type Locale } from './i18n';
+import {
+  CONTROL_SETTINGS_PANEL_CSS,
+  createControlSettingsPanel,
+  type ControlSettingsPanel
+} from './control-settings-panel';
 
 export interface GameMenuFeedback {
   kind: 'success' | 'error';
@@ -76,7 +81,8 @@ function buildMenuCss(): string {
     '[data-menu-overwrite="true"]{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:calc(20px + env(safe-area-inset-top,0px)) calc(16px + env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) calc(16px + env(safe-area-inset-left,0px));background:rgba(2,6,23,0.82);pointer-events:auto;z-index:18;}',
     '[data-menu-overwrite-actions="true"]{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:6px;}',
     '[data-menu-overwrite-actions="true"] button{flex:1 1 130px;}',
-    '@media (prefers-reduced-motion:reduce){[data-ui="game-menu"] button{transition:none;}[data-ui="game-menu"] button:active:not(:disabled){transform:none;}}'
+    '@media (prefers-reduced-motion:reduce){[data-ui="game-menu"] button{transition:none;}[data-ui="game-menu"] button:active:not(:disabled){transform:none;}}',
+    CONTROL_SETTINGS_PANEL_CSS
   ].join('');
 }
 
@@ -178,6 +184,9 @@ export function createGameMenu(options: GameMenuOptions): GameMenu {
   pauseCard.appendChild(saveBtn);
   pauseCard.appendChild(pauseLoadBtn);
   pauseCard.appendChild(pauseRestartBtn);
+  // S-008 操作設定：模式、自動開火與觸控靈敏度，變更立即持久化並廣播。
+  const controlsPanel: ControlSettingsPanel = createControlSettingsPanel({ doc, locale });
+  pauseCard.appendChild(controlsPanel.element);
   pauseBackdrop.appendChild(pauseCard);
   cleanups.push(stopPointerPropagation(pauseBackdrop));
   root.appendChild(pauseBackdrop);
@@ -321,6 +330,7 @@ export function createGameMenu(options: GameMenuOptions): GameMenu {
 
     syncSaveAvailability();
     renderFeedback();
+    controlsPanel.setLocale(locale);
   }
 
   function renderPhase(): void {
@@ -502,6 +512,7 @@ export function createGameMenu(options: GameMenuOptions): GameMenu {
       for (const cleanup of cleanups.splice(0)) {
         cleanup();
       }
+      controlsPanel.dispose();
       root.remove();
       lastSnapshot = null;
     }

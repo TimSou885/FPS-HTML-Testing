@@ -12,8 +12,25 @@ import {
   weaponSlotIndexFromKey,
   type InputOptions,
   type TouchTrackerOptions,
-  type TouchTrackerResult
+  type TouchTrackerResult,
+  DEFAULT_TOUCH_SENSITIVITY
 } from './input-model';
+import {
+  INITIAL_AUTO_FIRE_STATE,
+  isOneHandMode,
+  resolveControlSettings,
+  stepAutoFire,
+  CONTROL_SETTINGS_STORAGE_KEY,
+  type AutoFireState,
+  type ControlSettings
+} from '../../contracts/control-settings';
+import type { GameSnapshot } from '../../contracts/game';
+import { OneHandTracker, quickButtonSide, type OneHandResult as OneHandResultLike } from './one-hand';
+import {
+  CONTROL_SETTINGS_EVENT,
+  SNAPSHOT_EVENT,
+  createControlSettingsStore
+} from '../storage/control-settings-store';
 
 export type InputLocale = 'zh-TW' | 'en';
 
@@ -53,6 +70,14 @@ export interface PlayerInput {
   setActiveWeapon?(weaponId: string): void;
   /** 清空所有按住的輸入（例如失焦）。 */
   reset(): void;
+  /**
+   * S-008：餵入最新唯讀 Snapshot，步進自動開火狀態機。
+   * 未由外部呼叫時，會自動接收戰鬥 HUD 每幀轉發的 Snapshot 事件。
+   */
+  updateSnapshot?(snapshot: GameSnapshot, deltaMs?: number): void;
+  /** S-008：套用操作設定（模式、靈敏度、自動開火）。 */
+  setControlSettings?(settings: ControlSettings): void;
+  getControlSettings?(): ControlSettings;
 }
 
 const STICK_BASE_PX = 112; // 觸控熱區 ≥ 44x44 CSS px
@@ -107,6 +132,20 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
   const actionButtons: HTMLButtonElement[] = [];
   let previousTouchAction = '';
   const cleanups: Array<() => void> = [];
+
+  // --- S-008 單手模式與自動開火 ---
+  const settingsStore = createControlSettingsStore();
+  let controlSettings: ControlSettings = settingsStore.load();
+  const oneHand = new OneHandTracker(options);
+  let autoFireState: AutoFireState = INITIAL_AUTO_FIRE_STATE;
+  let lastAutoFireAt: number | null = null;
+  let lastSnapshotSeen: { tick: number; phase: string; at: number } | null = null;
+  let reloadButton: HTMLButtonElement | null = null;
+  let switchButton: HTMLButtonElement | null = null;
+  let jumpButton: HTMLButtonElement | null = null;
+  const twoHandStyles = new Map<HTMLButtonElement, { left: string; right: string; bottom: string }>();
+
+  const oneHandActive = (): boolean => isOneHandMode(controlSettings.mode);
 
   const doc = (): Document => surface.ownerDocument;
   const win = (): Window => options.keyboardTarget ?? doc().defaultView ?? window;
@@ -434,6 +473,7 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       ACTION_BG_IDLE
     );
     wireIsolatedActionButton(jumpBtn, () => model.requestJump());
+    jumpButton = jumpBtn;
     actionButtons.push(jumpBtn);
     layer.appendChild(jumpBtn);
 
@@ -455,6 +495,8 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       ACTION_BG_IDLE
     );
     wireIsolatedActionButton(reloadBtn, () => model.requestReload());
+    reloadButton = reloadBtn;
+    twoHandStyles.set(reloadBtn, { left: reloadBtn.style.left ?? '', right: reloadBtn.style.right ?? '', bottom: reloadBtn.style.bottom ?? '' });
     actionButtons.push(reloadBtn);
     layer.appendChild(reloadBtn);
 
@@ -476,6 +518,8 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       ACTION_BG_IDLE
     );
     wireIsolatedActionButton(switchBtn, () => model.cycleWeapon(1));
+    switchButton = switchBtn;
+    twoHandStyles.set(switchBtn, { left: switchBtn.style.left ?? '', right: switchBtn.style.right ?? '', bottom: switchBtn.style.bottom ?? '' });
     actionButtons.push(switchBtn);
     layer.appendChild(switchBtn);
 
@@ -516,7 +560,130 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
     return { x: event.clientX - rect.left, y: event.clientY - rect.top };
   }
 
+  function applyOneHand(result: OneHandResultLike): void {
+    if (result.moveChanged) model.setMove('touch', result.move.x, result.move.y);
+    if (result.lookDx !== 0 || result.lookDy !== 0) {
+      const sensitivity =
+        (options.touchSensitivity ?? DEFAULT_TOUCH_SENSITIVITY) * controlSettings.sensitivityMultiplier;
+      model.addLookPixels(result.lookDx, result.lookDy, sensitivity);
+    }
+    renderStick(result);
+  }
+
+  function releaseAutoFire(): void {
+    if (autoFireState.triggerDown) model.releaseFire('auto');
+    autoFireState = INITIAL_AUTO_FIRE_STATE;
+    lastAutoFireAt = null;
+  }
+
+  function clearOneHandPointer(): void {
+    const r = oneHand.clear();
+    if (r.moveChanged) model.setMove('touch', 0, 0);
+  }
+
+  function applyControlLayout(): void {
+    if (!controlsLayer) return;
+    const mode = controlSettings.mode;
+    controlsLayer.dataset.controlMode = mode;
+    const one = isOneHandMode(mode);
+    const hide = (btn: HTMLButtonElement | null, hidden: boolean): void => {
+      if (!btn) return;
+      btn.style.display = hidden ? 'none' : 'flex';
+      btn.setAttribute('aria-hidden', hidden ? 'true' : 'false');
+    };
+    // 單手模式不顯示手動開火；跳躍與衝刺一併隱藏，避免與側邊快捷鍵或武器 HUD 重疊。
+    hide(fireButton, one);
+    hide(jumpButton, one);
+    hide(sprintButton, one);
+    const side = quickButtonSide(mode);
+    for (const btn of [reloadButton, switchButton]) {
+      if (!btn) continue;
+      const original = twoHandStyles.get(btn);
+      if (!one && original) {
+        btn.style.left = original.left;
+        btn.style.right = original.right;
+        btn.style.bottom = original.bottom;
+      }
+    }
+    if (one && reloadButton && switchButton) {
+      const edge = side === 'left' ? 'left' : 'right';
+      const other = side === 'left' ? 'right' : 'left';
+      // 左手模式：武器 HUD 位於左下，快捷鍵改放在武器面板上方的左側拇指可及區。
+      const reloadBottom = side === 'left' ? 214 : 20;
+      const switchBottom = side === 'left' ? 276 : 82;
+      const reloadInset = side === 'left' ? 16 : 12;
+      const switchInset = side === 'left' ? 16 : 12;
+      reloadButton.style[other] = 'auto';
+      reloadButton.style[edge] = `calc(${reloadInset}px + env(safe-area-inset-${edge}, 0px))`;
+      reloadButton.style.bottom = `calc(${reloadBottom}px + env(safe-area-inset-bottom, 0px))`;
+      switchButton.style[other] = 'auto';
+      switchButton.style[edge] = `calc(${switchInset}px + env(safe-area-inset-${edge}, 0px))`;
+      switchButton.style.bottom = `calc(${switchBottom}px + env(safe-area-inset-bottom, 0px))`;
+    }
+  }
+
+  function setControlSettings(next: ControlSettings): void {
+    const normalized = resolveControlSettings(next);
+    const modeChanged = normalized.mode !== controlSettings.mode;
+    const autoChanged = normalized.autoFireEnabled !== controlSettings.autoFireEnabled;
+    controlSettings = normalized;
+    if (modeChanged) {
+      touch.clear();
+      clearOneHandPointer();
+      model.setMove('touch', 0, 0);
+      renderStick({ moveChanged: false, move: { x: 0, y: 0 }, lookDx: 0, lookDy: 0, stick: null });
+    }
+    if (modeChanged || autoChanged || !isOneHandMode(normalized.mode) || !normalized.autoFireEnabled) {
+      releaseAutoFire();
+    }
+    applyControlLayout();
+  }
+
+  function nowMs(): number {
+    return typeof performance !== 'undefined' ? performance.now() : Date.now();
+  }
+
+  function updateSnapshot(snapshot: GameSnapshot, deltaMs?: number): void {
+    const now = nowMs();
+    if (deltaMs === undefined && lastSnapshotSeen) {
+      const dup =
+        lastSnapshotSeen.tick === snapshot.tick &&
+        lastSnapshotSeen.phase === snapshot.phase &&
+        now - lastSnapshotSeen.at < 4;
+      if (dup) return;
+    }
+    lastSnapshotSeen = { tick: snapshot.tick, phase: snapshot.phase, at: now };
+    const delta = deltaMs ?? (lastAutoFireAt === null ? 0 : Math.max(0, now - lastAutoFireAt));
+    lastAutoFireAt = now;
+    const weapon = snapshot.player.weapon;
+    const enabledNow = model.isEnabled();
+    const result = stepAutoFire(autoFireState, {
+      deltaMs: delta,
+      controlMode: controlSettings.mode,
+      autoFireEnabled: controlSettings.autoFireEnabled && enabledNow,
+      phase: snapshot.phase,
+      target: snapshot.crosshairTarget ?? null,
+      ammoInMag: weapon?.ammoInMag ?? 0,
+      reloading: weapon?.reloading ?? false,
+      ...(weapon?.fireMode ? { fireMode: weapon.fireMode } : {}),
+      ...(snapshot.fireCooldownMs !== undefined ? { fireCooldownMs: snapshot.fireCooldownMs } : {})
+    });
+    autoFireState = result.state;
+    for (const trigger of result.fire) {
+      if (trigger === 'press') {
+        if (weapon?.fireMode === 'semi') model.requestFire();
+        else model.pressFire('auto');
+      } else if (trigger === 'release') {
+        model.releaseFire('auto');
+      }
+      // 'hold'：連發武器由 drain 在扳機按住期間每幀送出 hold。
+    }
+    if (snapshot.phase !== 'playing') clearOneHandPointer();
+  }
+
   function resetAll(): void {
+    clearOneHandPointer();
+    releaseAutoFire();
     keyboard.clear();
     sprintKeys.clear();
     touchSprintToggled = false;
@@ -623,6 +790,10 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       // 忽略無法捕捉的指標。
     }
     const p = localPoint(event);
+    if (oneHandActive()) {
+      renderStick(oneHand.start({ pointerId: event.pointerId, ...p }));
+      return;
+    }
     applyTouch(touch.start({ pointerId: event.pointerId, ...p }, surface.getBoundingClientRect().width));
   }
 
@@ -645,6 +816,10 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       return;
     }
     event.preventDefault();
+    if (oneHandActive()) {
+      applyOneHand(oneHand.move({ pointerId: event.pointerId, ...localPoint(event) }));
+      return;
+    }
     applyTouch(touch.move({ pointerId: event.pointerId, ...localPoint(event) }));
   }
 
@@ -665,6 +840,10 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       }
       return;
     }
+    if (oneHandActive() || oneHand.activePointerId === event.pointerId) {
+      applyOneHand(oneHand.end(event.pointerId));
+      return;
+    }
     // 只結束這根手指：放開搖桿手指不影響轉向手指，反之亦然。
     applyTouch(touch.end(event.pointerId));
   }
@@ -683,11 +862,32 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       }
       return;
     }
+    if (oneHandActive() || oneHand.activePointerId === event.pointerId) {
+      applyOneHand(oneHand.end(event.pointerId));
+      return;
+    }
     applyTouch(touch.end(event.pointerId));
   }
 
   function onVisibility(): void {
     if (doc().visibilityState === 'hidden') resetAll();
+  }
+
+  function onSettingsEvent(event: Event): void {
+    const detail = (event as CustomEvent).detail;
+    if (detail) setControlSettings(resolveControlSettings(detail));
+  }
+
+  function onStorageEvent(event: Event): void {
+    const e = event as StorageEvent;
+    if (e.key === null || e.key === CONTROL_SETTINGS_STORAGE_KEY) {
+      setControlSettings(settingsStore.load());
+    }
+  }
+
+  function onSnapshotEvent(event: Event): void {
+    const detail = (event as CustomEvent).detail as GameSnapshot | undefined;
+    if (detail && typeof detail === 'object') updateSnapshot(detail);
   }
 
   return {
@@ -705,11 +905,16 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       listen(surface, 'pointercancel', onPointerCancel as (e: never) => void);
       listen(surface, 'lostpointercapture', onPointerCancel as (e: never) => void);
       listen(surface, 'wheel', onWheel as (e: never) => void, { passive: false });
+      listen(w, CONTROL_SETTINGS_EVENT, onSettingsEvent);
+      listen(w, 'storage', onStorageEvent);
+      listen(w, SNAPSHOT_EVENT, onSnapshotEvent);
+      controlSettings = settingsStore.load();
       listen(surface, 'contextmenu', ((e: Event) => e.preventDefault()) as (e: never) => void);
       previousTouchAction = surface.style.touchAction;
       surface.style.touchAction = 'none';
       createStickVisual();
       createTouchControls();
+      applyControlLayout();
     },
     detach(): void {
       if (!attached) return;
@@ -727,6 +932,8 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       firePointers.clear();
       controlPointers.clear();
       surface.style.touchAction = previousTouchAction;
+      clearOneHandPointer();
+      releaseAutoFire();
       stickBase?.remove();
       stickBase = null;
       stickKnob = null;
@@ -745,6 +952,7 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
     },
     setEnabled(enabled: boolean): void {
       if (!enabled) {
+        clearOneHandPointer();
         keyboard.clear();
         sprintKeys.clear();
         touchSprintToggled = false;
@@ -769,6 +977,11 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
     },
     reset(): void {
       resetAll();
+    },
+    updateSnapshot,
+    setControlSettings,
+    getControlSettings(): ControlSettings {
+      return { ...controlSettings };
     }
   };
 }

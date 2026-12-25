@@ -11,7 +11,7 @@ export type SwitchWeaponCommand = Extract<GameCommand, { type: 'player.switchWea
 export type MoveSource = 'keyboard' | 'touch';
 
 /** 開火扳機來源。滑鼠與觸控各自追蹤，避免互相卡住。 */
-export type FireSource = 'mouse' | 'touch';
+export type FireSource = 'mouse' | 'touch' | 'auto';
 
 export interface InputOptions {
   /** 滑鼠每 CSS px 的轉向弧度。 */

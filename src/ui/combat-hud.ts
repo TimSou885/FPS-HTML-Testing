@@ -6,6 +6,8 @@ import type {
 } from '../contracts/game';
 import type { EventBus } from '../contracts/runtime/event-bus';
 import { detectLocale, t, type Locale } from './i18n';
+import { isOneHandMode, resolveControlSettings, CONTROL_SETTINGS_STORAGE_KEY, type ControlSettings } from '../contracts/control-settings';
+import { tS008 } from './control-settings-panel';
 import { createBossHud } from './boss-hud';
 import { TOP_STACK_CSS } from './top-stack';
 import { createWaveHud } from './wave-hud';
@@ -255,6 +257,80 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
   topStackStyle.textContent = TOP_STACK_CSS;
   topStack.appendChild(topStackStyle);
   root.appendChild(topStack);
+
+  // S-008 自動開火狀態提示：放入頂部共用堆疊，隨內容流動，不與其他 HUD 重疊。
+  const autoFireEl = doc.createElement('div');
+  autoFireEl.dataset.hudAutoFire = 'true';
+  autoFireEl.setAttribute('role', 'status');
+  autoFireEl.setAttribute('aria-live', 'polite');
+  Object.assign(autoFireEl.style, {
+    display: 'none',
+    padding: '2px 10px',
+    borderRadius: '999px',
+    border: '1.5px dashed rgba(255,255,255,0.85)',
+    background: 'rgba(15,23,42,0.82)',
+    color: '#FFFFFF',
+    fontSize: '0.78rem',
+    fontWeight: '700',
+    lineHeight: '1.3',
+    whiteSpace: 'nowrap',
+    pointerEvents: 'none'
+  });
+  topStack.appendChild(autoFireEl);
+
+  const readControls = (): ControlSettings => {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return resolveControlSettings(null);
+      return resolveControlSettings(window.localStorage.getItem(CONTROL_SETTINGS_STORAGE_KEY));
+    } catch {
+      return resolveControlSettings(null);
+    }
+  };
+  let controlSettings: ControlSettings = readControls();
+  let lastPhase: GameSnapshot['phase'] | null = null;
+
+  function renderAutoFire(): void {
+    const visible =
+      isOneHandMode(controlSettings.mode) &&
+      controlSettings.autoFireEnabled &&
+      lastPhase === 'playing';
+    if (!visible) {
+      autoFireEl.style.display = 'none';
+      autoFireEl.textContent = '';
+      return;
+    }
+    autoFireEl.textContent = '◎ ' + tS008(locale, 'hud.auto_fire');
+    autoFireEl.style.display = 'block';
+  }
+
+  const view = doc.defaultView;
+  const onControlsEvent = (event: Event): void => {
+    if (disposed) return;
+    const detail = (event as CustomEvent).detail;
+    controlSettings = detail ? resolveControlSettings(detail) : readControls();
+    renderAutoFire();
+  };
+  const onControlsStorage = (event: Event): void => {
+    if (disposed) return;
+    const key = (event as StorageEvent).key;
+    if (key === null || key === undefined || key === CONTROL_SETTINGS_STORAGE_KEY) {
+      controlSettings = readControls();
+      renderAutoFire();
+    }
+  };
+  if (view) {
+    view.addEventListener('fps-html-testing:control-settings', onControlsEvent);
+    view.addEventListener('storage', onControlsStorage);
+  }
+
+  function publishSnapshot(snapshot: GameSnapshot): void {
+    if (!view || typeof CustomEvent === 'undefined') return;
+    try {
+      view.dispatchEvent(new CustomEvent('fps-html-testing:snapshot', { detail: snapshot }));
+    } catch {
+      // 轉發失敗不影響 HUD 顯示。
+    }
+  }
 
   // S-006 波次狀態列與事件提示：隨戰鬥 HUD 一起掛載與清理，main.ts 不需另外組裝。
   const waveHud = createWaveHud({
@@ -541,6 +617,9 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
       renderSnapshot(snapshot);
       waveHud.update(snapshot);
       bossHud.update(snapshot);
+      lastPhase = snapshot.phase;
+      renderAutoFire();
+      publishSnapshot(snapshot);
     },
     notifyEvent,
     setLocale(next: Locale): void {
@@ -549,6 +628,7 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
       if (lastSnapshot) renderSnapshot(lastSnapshot);
       waveHud.setLocale(next);
       bossHud.setLocale(next);
+      renderAutoFire();
     },
     getLocale(): Locale {
       return locale;
@@ -568,6 +648,10 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
       headshotBanner = false;
       snapshotMarkerEnded = false;
       for (const off of unsubscribes.splice(0)) off();
+      if (view) {
+        view.removeEventListener('fps-html-testing:control-settings', onControlsEvent);
+        view.removeEventListener('storage', onControlsStorage);
+      }
       bossHud.dispose();
       waveHud.dispose();
       root.remove();

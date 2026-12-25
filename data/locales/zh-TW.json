@@ -39,5 +39,19 @@
   "hud.switch_weapon": "切槍",
   "hud.reload": "換彈",
   "hud.sprint": "衝刺",
-  "hud.jump": "跳躍"
+  "hud.jump": "跳躍",
+  "enemy.infantry_rifle": "標準步兵",
+  "enemy.rusher_breacher": "突擊破門兵",
+  "enemy.suppressor_lmg": "壓制機槍手",
+  "zone.south_yard": "南面場地",
+  "zone.mid_compound": "中央營地",
+  "zone.north_depot": "北面補給庫",
+  "wave.title_1": "第一波：前線接觸",
+  "wave.title_2": "第二波：側翼突擊",
+  "wave.title_3": "第三波：火力壓制",
+  "wave.title_4": "第四波：全面交戰",
+  "hud.wave": "波次",
+  "hud.wave_remaining": "本波剩餘敵人",
+  "hud.intermission": "整備中",
+  "hud.wave_cleared": "本波肅清"
 }

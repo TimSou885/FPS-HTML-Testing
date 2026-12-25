@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, expectTypeOf, it } from 'vitest';
 import type {
   BossSnapshot,
@@ -9,6 +9,7 @@ import type {
   PickupSnapshot
 } from '../../../src/contracts/game';
 import {
+  ArenaConfigSchema,
   BossPhaseSchema,
   EnemiesConfigSchema,
   EnemySchema,
@@ -169,16 +170,63 @@ describe('S-007 pickups config contract', () => {
   });
 });
 
+/** Self-contained fixtures: independent of whether real data/ already contains boss_juggernaut or wave_5. */
+const fixtureInfantry = {
+  id: 'infantry_rifle',
+  nameKey: 'enemy.infantry_rifle',
+  hp: 40,
+  attack: 4,
+  speed: 2,
+  drops: []
+};
+
+const fixtureWaves = {
+  version: 1,
+  arenaId: 'military_outpost',
+  defaultIntermissionMs: 5000,
+  victoryCondition: 'clear_all_waves',
+  waves: [
+    {
+      waveNumber: 1,
+      id: 'wave_1',
+      titleKey: 'wave.title_1',
+      intermissionMs: 0,
+      spawns: [{ enemyId: 'infantry_rifle', count: 3, delayMs: 0, staggerMs: 900 }]
+    }
+  ]
+};
+
+const fixtureBossWave = {
+  waveNumber: 2,
+  id: 'wave_boss',
+  titleKey: 'wave.title_boss',
+  intermissionMs: 8000,
+  isBossWave: true,
+  bossIntroDelayMs: 3000,
+  spawns: [{ enemyId: 'boss_juggernaut', count: 1, spawnPointId: 'spawn_north_c', delayMs: 3000, staggerMs: 0 }]
+};
+
 describe('S-007 boss enemy and wave contract', () => {
-  it('keeps current enemies.json and waves.json valid without modification', () => {
+  it('keeps current data/configs valid without assuming whether S-007 content exists', () => {
     expect(EnemiesConfigSchema.safeParse(currentEnemies).success).toBe(true);
     expect(WavesConfigSchema.safeParse(currentWaves).success).toBe(true);
+    expect(ArenaConfigSchema.safeParse(currentArena).success).toBe(true);
     const waves = WavesConfigSchema.parse(currentWaves);
     expect(validateBossWaveReferences(waves, EnemiesConfigSchema.parse(currentEnemies))).toEqual([]);
+
+    const pickupsUrl = new URL('../../../data/configs/pickups.json', import.meta.url);
+    if (existsSync(pickupsUrl)) {
+      const currentPickups = JSON.parse(readFileSync(pickupsUrl, 'utf8')) as unknown;
+      const parsedPickups = PickupsConfigSchema.safeParse(currentPickups);
+      expect(parsedPickups.success).toBe(true);
+      if (parsedPickups.success) {
+        expect(validatePickupReferences(parsedPickups.data, currentArena)).toEqual([]);
+      }
+    }
   });
 
   it('accepts a data-driven boss with descending phases', () => {
-    const result = EnemiesConfigSchema.safeParse([...currentEnemies, boss]);
+    const result = EnemiesConfigSchema.safeParse([fixtureInfantry, boss]);
     expect(result.success).toBe(true);
     if (result.success) {
       const parsed = result.data.find((enemy) => enemy.id === 'boss_juggernaut');
@@ -216,37 +264,34 @@ describe('S-007 boss enemy and wave contract', () => {
 
   it('accepts an optional boss wave and intro delay', () => {
     const waves = {
-      ...currentWaves,
-      waves: [
-        ...currentWaves.waves,
-        { waveNumber: 5, id: 'wave_5', titleKey: 'wave.title_5', intermissionMs: 8000, isBossWave: true, bossIntroDelayMs: 3000, spawns: [{ enemyId: 'boss_juggernaut', count: 1, spawnPointId: 'spawn_north_c', delayMs: 3000, staggerMs: 0 }] }
-      ]
+      ...fixtureWaves,
+      waves: [...fixtureWaves.waves, fixtureBossWave]
     };
     const parsed = WavesConfigSchema.safeParse(waves);
     expect(parsed.success).toBe(true);
     if (parsed.success) {
-      expect(validateBossWaveReferences(parsed.data, [...EnemiesConfigSchema.parse(currentEnemies), EnemySchema.parse(boss)])).toEqual([]);
+      expect(validateBossWaveReferences(parsed.data, [...EnemiesConfigSchema.parse([fixtureInfantry]), EnemySchema.parse(boss)])).toEqual([]);
     }
   });
 
   it('rejects bossIntroDelayMs on a non-boss wave and negative delay', () => {
-    const base = currentWaves.waves[0];
-    expect(WavesConfigSchema.safeParse({ ...currentWaves, waves: [{ ...base, bossIntroDelayMs: 1000 }] }).success).toBe(false);
-    expect(WavesConfigSchema.safeParse({ ...currentWaves, waves: [{ ...base, isBossWave: false, bossIntroDelayMs: 1000 }] }).success).toBe(false);
-    expect(WavesConfigSchema.safeParse({ ...currentWaves, waves: [{ ...base, isBossWave: true, bossIntroDelayMs: -1 }] }).success).toBe(false);
+    const base = fixtureWaves.waves[0];
+    expect(WavesConfigSchema.safeParse({ ...fixtureWaves, waves: [{ ...base, bossIntroDelayMs: 1000 }] }).success).toBe(false);
+    expect(WavesConfigSchema.safeParse({ ...fixtureWaves, waves: [{ ...base, isBossWave: false, bossIntroDelayMs: 1000 }] }).success).toBe(false);
+    expect(WavesConfigSchema.safeParse({ ...fixtureWaves, waves: [{ ...base, isBossWave: true, bossIntroDelayMs: -1 }] }).success).toBe(false);
   });
 
   it('detects boss wave reference mismatches', () => {
-    const enemies = [...EnemiesConfigSchema.parse(currentEnemies), EnemySchema.parse(boss)];
+    const enemies = [...EnemiesConfigSchema.parse([fixtureInfantry]), EnemySchema.parse(boss)];
     const noBoss = WavesConfigSchema.parse({
-      ...currentWaves,
-      waves: [...currentWaves.waves, { waveNumber: 5, id: 'wave_5', titleKey: 'wave.title_5', isBossWave: true, spawns: [{ enemyId: 'infantry_rifle', count: 2, delayMs: 0, staggerMs: 0 }] }]
+      ...fixtureWaves,
+      waves: [...fixtureWaves.waves, { waveNumber: 2, id: 'wave_boss', titleKey: 'wave.title_boss', isBossWave: true, spawns: [{ enemyId: 'infantry_rifle', count: 2, delayMs: 0, staggerMs: 0 }] }]
     });
     expect(validateBossWaveReferences(noBoss, enemies).some((m) => m.includes('isBossWave'))).toBe(true);
 
     const bossOutside = WavesConfigSchema.parse({
-      ...currentWaves,
-      waves: [...currentWaves.waves, { waveNumber: 5, id: 'wave_5', titleKey: 'wave.title_5', spawns: [{ enemyId: 'boss_juggernaut', count: 1, delayMs: 0, staggerMs: 0 }] }]
+      ...fixtureWaves,
+      waves: [...fixtureWaves.waves, { waveNumber: 2, id: 'wave_boss', titleKey: 'wave.title_boss', spawns: [{ enemyId: 'boss_juggernaut', count: 1, delayMs: 0, staggerMs: 0 }] }]
     });
     expect(validateBossWaveReferences(bossOutside, enemies).some((m) => m.includes('boss_juggernaut'))).toBe(true);
   });

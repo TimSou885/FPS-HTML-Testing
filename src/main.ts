@@ -5,6 +5,7 @@ import {
   type RenderSource
 } from './engine';
 import { createPlayerInput, type PlayerInput } from './platform';
+import { createCombatHud, detectLocale, type CombatHud } from './ui';
 
 const DEFAULT_SEED = 1;
 const UNSUPPORTED_MESSAGE =
@@ -37,16 +38,30 @@ Object.assign(notice.style, {
 });
 app.appendChild(notice);
 
+const locale = detectLocale();
 const session = createGameSession();
 session.dispatch({ type: 'game.start', seed: DEFAULT_SEED });
 
 let input: PlayerInput | null = null;
+let hud: CombatHud | null = null;
+
+function syncHudAndOutcome(): void {
+  const snap = session.snapshot();
+  hud?.update(snap);
+  if (snap.phase === 'game-over') {
+    input?.setEnabled(false);
+    if (document.pointerLockElement === view.canvas) {
+      document.exitPointerLock?.();
+    }
+  }
+}
 
 const renderSource: RenderSource = {
   snapshot: () => session.snapshot(),
   step(deltaMs: number) {
     input?.drain();
     session.step(deltaMs);
+    syncHudAndOutcome();
   },
   interpolationAlpha: () => session.interpolationAlpha()
 };
@@ -64,7 +79,9 @@ function applyStatus(status: FirstPersonStatus): void {
   } else {
     notice.textContent = '';
     notice.style.display = 'none';
-    if (status === 'running') input?.setEnabled(true);
+    if (status === 'running') {
+      input?.setEnabled(session.snapshot().phase === 'playing');
+    }
   }
 }
 
@@ -77,11 +94,19 @@ const view = createFirstPersonView({
 if (view.status() === 'unsupported') {
   view.canvas.style.display = 'none';
 } else {
+  hud = createCombatHud({
+    container: app,
+    events: session.events,
+    locale
+  });
   input = createPlayerInput({
     surface: view.canvas,
+    controlsContainer: app,
+    locale,
     onCommand: (command) => session.dispatch(command)
   });
   input.attach();
+  syncHudAndOutcome();
   view.start();
 }
 
@@ -98,6 +123,8 @@ function cleanup(): void {
   }
   input?.detach();
   input = null;
+  hud?.dispose();
+  hud = null;
   view.dispose();
   notice.remove();
 }

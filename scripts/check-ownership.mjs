@@ -19,7 +19,7 @@ const rules = {
   art: [
     'assets/', 'tools/assets/', 'scripts/art-pipeline/',
     'docs/ART_GUIDE.md', 'docs/ASSET_LICENSES.md',
-    'docs/quality/ART_GUIDE.md', 'specs/art/'
+    'docs/quality/ART_GUIDE.md', 'docs/quality/ART_QUALITY.md', 'specs/art/'
   ],
   // S-005：Audio Director。音訊 specs 實際位於 assets/specs/（scripts/audio-pipeline 讀寫），
   // specs/audio/ 依 onboarding 需求一併授權。

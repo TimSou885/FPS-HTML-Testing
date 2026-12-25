@@ -2,7 +2,8 @@ import { access, readFile, readdir } from 'node:fs/promises';
 import { z } from 'zod';
 import {
   ArenaConfigSchema, EnemiesConfigSchema, ItemSchema, LevelSchema, LocaleSchema,
-  WavesConfigSchema, WeaponsConfigSchema, validateWaveReferences
+  PickupsConfigSchema, WavesConfigSchema, WeaponsConfigSchema,
+  validateBossWaveReferences, validatePickupReferences, validateWaveReferences
 } from '../src/contracts/schemas';
 
 const errors: string[] = [];
@@ -127,10 +128,39 @@ if (waves) {
   }
 }
 
+// S-007：Boss 階段名稱鍵（enemies.json 既有檔案，欄位可選）。
+for (const enemy of enemies) {
+  if (enemy.phaseNameKey !== undefined) checkText(`enemy ${enemy.id} phaseNameKey`, enemy.phaseNameKey);
+  enemy.phases?.forEach((phase, index) => {
+    checkText(`enemy ${enemy.id} phases[${index}]`, phase.phaseNameKey);
+  });
+}
+if (waves) {
+  for (const message of validateBossWaveReferences(waves, enemies)) {
+    errors.push(`${wavesFile}: ${message}`);
+  }
+}
+
+// S-007：pickups.json 由 Content 之後新增；檔案不存在時略過，存在時才驗證。
+const pickupsFile = 'data/configs/pickups.json';
+const pickups = (await exists(pickupsFile)) ? await load(pickupsFile, PickupsConfigSchema) : undefined;
+if (pickups) {
+  for (const item of pickups.items) checkText(`pickup ${item.id}`, item.nameKey);
+  if ((pickups.supplyPoints?.length ?? 0) > 0) {
+    if (!arena) {
+      errors.push(`${pickupsFile}: 需要 ${arenaFile} 才能檢查補給點位置`);
+    } else {
+      for (const message of validatePickupReferences(pickups, arena)) {
+        errors.push(`${pickupsFile}: ${message}`);
+      }
+    }
+  }
+}
+
 if (errors.length > 0) {
   console.error(errors.join('\n'));
   process.exit(1);
 }
 console.log(
-  `Data OK: ${items.length} items, ${enemies.length} enemies, ${levels.length} levels, ${weapons.length} weapons${arena ? ', arena' : ''}${waves ? `, ${waves.waves.length} waves` : ''}`
+  `Data OK: ${items.length} items, ${enemies.length} enemies, ${levels.length} levels, ${weapons.length} weapons${arena ? ', arena' : ''}${waves ? `, ${waves.waves.length} waves` : ''}${pickups ? ', pickups' : ''}`
 );

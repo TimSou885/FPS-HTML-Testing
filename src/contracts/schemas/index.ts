@@ -255,7 +255,19 @@ export const WaveConfigSchema = z.strictObject({
    * 第 1 波允許 0。
    */
   intermissionMs: nonNegativeMs.optional(),
-  spawns: z.array(WaveSpawnSchema).min(1)
+  spawns: z.array(WaveSpawnSchema).min(1),
+  // ---- S-007 相容式新增（全部可選）----
+  /** 可選：本波為 Boss 波次。省略時為 false。 */
+  isBossWave: z.boolean().optional(),
+  /**
+   * 可選：Boss 波次開始後、Boss 登場前的延遲（毫秒）。只可在 `isBossWave: true` 時提供；省略時為 0。
+   * 延遲期間 Boss 仍列在 `pendingSpawns`，其生成倒數不短於本延遲。
+   */
+  bossIntroDelayMs: nonNegativeMs.optional()
+}).superRefine((wave, ctx) => {
+  if (wave.bossIntroDelayMs !== undefined && wave.isBossWave !== true) {
+    ctx.addIssue({ code: 'custom', path: ['bossIntroDelayMs'], message: 'bossIntroDelayMs 只可在 isBossWave 為 true 時提供' });
+  }
 });
 
 /**
@@ -331,6 +343,225 @@ export function validateWaveReferences(
   return errors;
 }
 
+// ---------------------------------------------------------------------------
+// S-007：醫療包與彈藥補給拾取＋關底重裝 Boss（全部為相容式新增）
+// 詳見 docs/adr/ADR-006-s007-pickups-boss-contracts.md。
+// ---------------------------------------------------------------------------
+
+/** 補給種類（S-007）。 */
+export const PickupKindSchema = z.enum(['medkit', 'ammo_pack']);
+
+/** 補給佔位外形（S-007）：醫療箱、彈藥箱。 */
+export const PickupShapeSchema = z.enum(['medkit_box', 'ammo_box']);
+
+/** 補給掉落來源（S-007），用於 `pickup.spawned` 事件。 */
+export const PickupSourceSchema = z.enum(['enemy_drop', 'supply_point']);
+
+/** 補給佔位視覺（S-007）。全部可選。 */
+export const PickupVisualSchema = z.strictObject({
+  /** 省略時：medkit 為 `'medkit_box'`，ammo_pack 為 `'ammo_box'`。 */
+  shape: PickupShapeSchema.optional(),
+  primaryColor: HexColorSchema.optional(),
+  accentColor: HexColorSchema.optional(),
+  /** 整體縮放倍率，省略時為 1。 */
+  scale: z.number().finite().positive().max(10).optional(),
+  /** 上下浮動頻率（每秒週期數，≥ 0）。省略時為 1；0 表示不浮動。 */
+  bobSpeed: z.number().finite().nonnegative().max(20).optional(),
+  /** 自轉速度（弧度／秒，≥ 0）。省略時為 1；0 表示不旋轉。 */
+  spinSpeed: z.number().finite().nonnegative().max(20).optional()
+});
+
+/**
+ * 單一補給種類設定（S-007）。
+ * - `medkit`：必須提供 `healAmount`，不可提供彈藥欄位。
+ * - `ammo_pack`：不可提供 `healAmount`；`reserveMagazines` 與 `magazineAmmo` 至少一項 > 0。
+ */
+export const PickupItemConfigSchema = z.strictObject({
+  id: IdSchema,
+  kind: PickupKindSchema,
+  nameKey: z.string().min(1),
+  /** 敵人掉落時的相對權重（≥ 0）。0 表示不會由敵人掉落，但仍可由補給點生成。 */
+  dropWeight: z.number().finite().nonnegative().max(1000),
+  /** medkit：回復的 HP（正整數），不超過 `maxHp`。 */
+  healAmount: z.number().int().positive().optional(),
+  /** ammo_pack：為玩家攜帶的每把武器補充「此數量 × 該武器 magazineSize」的備彈（整數 ≥ 0）。 */
+  reserveMagazines: z.number().int().nonnegative().max(20).optional(),
+  /** ammo_pack：為目前武器的彈匣直接補充的子彈數（整數 ≥ 0），不超過 magazineSize。 */
+  magazineAmmo: z.number().int().nonnegative().optional(),
+  visual: PickupVisualSchema.optional()
+}).superRefine((item, ctx) => {
+  if (item.kind === 'medkit') {
+    if (item.healAmount === undefined) {
+      ctx.addIssue({ code: 'custom', path: ['healAmount'], message: 'medkit 必須提供 healAmount' });
+    }
+    if (item.reserveMagazines !== undefined || item.magazineAmmo !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['kind'], message: 'medkit 不可提供 reserveMagazines 或 magazineAmmo' });
+    }
+  } else {
+    if (item.healAmount !== undefined) {
+      ctx.addIssue({ code: 'custom', path: ['healAmount'], message: 'ammo_pack 不可提供 healAmount' });
+    }
+    if ((item.reserveMagazines ?? 0) + (item.magazineAmmo ?? 0) <= 0) {
+      ctx.addIssue({ code: 'custom', path: ['reserveMagazines'], message: 'ammo_pack 的 reserveMagazines 與 magazineAmmo 至少一項須大於 0' });
+    }
+  }
+});
+
+/**
+ * 敵人掉落規則（S-007）。全部決定性，見 ADR-006。
+ * - `pityKills`：連續多少次「計入保底的擊殺」沒有掉落後，下一次必定掉落。省略表示不啟用保底。
+ * - 低血量／低彈藥加權：玩家 HP 比例 ≤ `lowHpRatio` 時 medkit 權重乘以 `lowHpMedkitWeightMultiplier`；
+ *   目前武器彈藥比例 ≤ `lowAmmoRatio` 時 ammo_pack 權重乘以 `lowAmmoPackWeightMultiplier`。
+ */
+export const PickupDropRulesSchema = z.strictObject({
+  /** 每次計入的擊殺產生掉落的機率，範圍 [0, 1]。 */
+  chance: z.number().finite().min(0).max(1),
+  pityKills: z.number().int().min(1).max(1000).optional(),
+  /** 可選：`isBoss` 敵人被擊倒是否計入掉落與保底。省略時為 false（Boss 被擊倒即勝利）。 */
+  bossDrops: z.boolean().optional(),
+  lowHpRatio: z.number().finite().min(0).max(1).optional(),
+  lowHpMedkitWeightMultiplier: z.number().finite().min(1).max(100).optional(),
+  lowAmmoRatio: z.number().finite().min(0).max(1).optional(),
+  lowAmmoPackWeightMultiplier: z.number().finite().min(1).max(100).optional()
+}).superRefine((drop, ctx) => {
+  if ((drop.lowHpRatio === undefined) !== (drop.lowHpMedkitWeightMultiplier === undefined)) {
+    ctx.addIssue({ code: 'custom', path: ['lowHpRatio'], message: 'lowHpRatio 與 lowHpMedkitWeightMultiplier 須同時提供或同時省略' });
+  }
+  if ((drop.lowAmmoRatio === undefined) !== (drop.lowAmmoPackWeightMultiplier === undefined)) {
+    ctx.addIssue({ code: 'custom', path: ['lowAmmoRatio'], message: 'lowAmmoRatio 與 lowAmmoPackWeightMultiplier 須同時提供或同時省略' });
+  }
+});
+
+/** 整備期補給點（S-007）。座標為核心座標；`z` 省略時為戰場 `floorZ`。 */
+export const PickupSupplyPointSchema = z.strictObject({
+  id: IdSchema,
+  /** 對應 `items[].id`。 */
+  pickupId: IdSchema,
+  x: finiteNumber,
+  y: finiteNumber,
+  z: finiteNumber.optional(),
+  /** 可選：所屬分區（對應 arena.json 的 zones[].id）。 */
+  zoneId: IdSchema.optional()
+});
+
+/**
+ * `data/configs/pickups.json`（S-007）：資料驅動補給拾取。
+ * 檢查：`items[].id` 不重複、`kind` 不重複（每種補給最多一筆）、至少一筆 `dropWeight` > 0；
+ * `supplyPoints[].id` 不重複，`pickupId` 須存在於 `items`。
+ */
+export const PickupsConfigSchema = z.strictObject({
+  version: z.literal(1),
+  /** 自動拾取半徑（世界單位，水平距離）。 */
+  pickupRadius: z.number().finite().positive().max(20),
+  /** 場上同時存在的補給上限（含敵人掉落與補給點）。 */
+  maxActive: z.number().int().min(1).max(64),
+  /** 補給存在時長（毫秒）。到期未拾取即消失。 */
+  lifetimeMs: z.number().int().min(1000).max(600000),
+  items: z.array(PickupItemConfigSchema).min(1).max(8),
+  drop: PickupDropRulesSchema,
+  supplyPoints: z.array(PickupSupplyPointSchema).max(32).optional()
+}).superRefine((config, ctx) => {
+  reportDuplicates(config.items, 'items', ctx);
+  const kinds = new Set<string>();
+  config.items.forEach((item, index) => {
+    if (kinds.has(item.kind)) {
+      ctx.addIssue({ code: 'custom', path: ['items', index, 'kind'], message: `補給 kind 重複："${item.kind}"` });
+    }
+    kinds.add(item.kind);
+  });
+  if (!config.items.some((item) => item.dropWeight > 0)) {
+    ctx.addIssue({ code: 'custom', path: ['items'], message: '至少一筆補給的 dropWeight 須大於 0' });
+  }
+  const itemIds = new Set(config.items.map((item) => item.id));
+  const points = config.supplyPoints ?? [];
+  reportDuplicates(points, 'supplyPoints', ctx);
+  points.forEach((point, index) => {
+    if (!itemIds.has(point.pickupId)) {
+      ctx.addIssue({ code: 'custom', path: ['supplyPoints', index, 'pickupId'], message: `補給點 "${point.id}" 參照不存在的補給 "${point.pickupId}"` });
+    }
+  });
+});
+
+/**
+ * 檢查補給點對戰場的跨檔參照（S-007）。回傳錯誤訊息陣列，空陣列表示通過。
+ * - 補給點座標須落在戰場範圍內。
+ * - `zoneId` 若提供，須存在於 `arena.zones`，且座標須落在該分區內。
+ */
+export function validatePickupReferences(pickups: PickupsConfig, arena: ArenaConfig): string[] {
+  const errors: string[] = [];
+  const zonesById = new Map(arena.zones.map((zone) => [zone.id, zone]));
+  (pickups.supplyPoints ?? []).forEach((point, index) => {
+    const where = `supplyPoints[${index}] "${point.id}"`;
+    if (!insideBounds(point, arena.bounds)) {
+      errors.push(`${where}: 座標超出戰場範圍`);
+    }
+    if (point.zoneId !== undefined) {
+      const zone = zonesById.get(point.zoneId);
+      if (!zone) {
+        errors.push(`${where}: 未知 zoneId "${point.zoneId}"`);
+      } else if (!insideBounds(point, zone.bounds)) {
+        errors.push(`${where}: 座標不在分區 "${point.zoneId}" 內`);
+      }
+    }
+  });
+  return errors;
+}
+
+/** Boss 階段的佔位視覺覆寫（S-007）。全部可選；省略的子欄位沿用敵人本身的 `visual`。 */
+export const BossPhaseVisualSchema = z.strictObject({
+  primaryColor: HexColorSchema.optional(),
+  accentColor: HexColorSchema.optional(),
+  eyeColor: HexColorSchema.optional(),
+  scale: z.number().finite().positive().max(10).optional()
+});
+
+/**
+ * Boss 階段（S-007）。第 0 階段為登場時的初始階段，不列入 `phases`；
+ * `phases[i]` 是第 `i + 1` 階段，於 `hp / maxHp <= hpThresholdRatio` 時進入。
+ * 倍率皆相對敵人本身的基礎數值，省略時為 1。
+ */
+export const BossPhaseSchema = z.strictObject({
+  /** 進入本階段的 HP 比例，範圍 (0, 1)，且須嚴格遞減。 */
+  hpThresholdRatio: z.number().finite().gt(0).lt(1),
+  /** 本階段名稱的多語系鍵（例如 `boss.phase_enraged`）。 */
+  phaseNameKey: z.string().min(1),
+  speedMultiplier: z.number().finite().positive().max(10).optional(),
+  attackMultiplier: z.number().finite().positive().max(10).optional(),
+  /** 攻擊冷卻倍率（< 1 表示攻擊更頻繁）。 */
+  cooldownMultiplier: z.number().finite().positive().max(10).optional(),
+  burstCountMultiplier: z.number().finite().positive().max(10).optional(),
+  /** 可選：本階段是否為狂暴階段（供 HUD 提示）。省略時為 false。 */
+  enraged: z.boolean().optional(),
+  visual: BossPhaseVisualSchema.optional()
+});
+
+/**
+ * 檢查 Boss 波次對敵人的跨檔參照（S-007）。回傳錯誤訊息陣列，空陣列表示通過。
+ * - `isBossWave: true` 的波次，其 `spawns` 須至少包含一個 `isBoss: true` 的敵人。
+ * - `isBoss: true` 的敵人只能出現在 `isBossWave: true` 的波次。
+ */
+export function validateBossWaveReferences(
+  waves: WavesConfig,
+  enemies: ReadonlyArray<{ id: string; isBoss?: boolean }>
+): string[] {
+  const errors: string[] = [];
+  const bossIds = new Set(enemies.filter((enemy) => enemy.isBoss === true).map((enemy) => enemy.id));
+  for (const wave of waves.waves) {
+    const hasBoss = wave.spawns.some((spawn) => bossIds.has(spawn.enemyId));
+    if (wave.isBossWave === true && !hasBoss) {
+      errors.push(`wave ${wave.waveNumber}: isBossWave 為 true，但沒有生成任何 isBoss 敵人`);
+    }
+    if (wave.isBossWave !== true) {
+      wave.spawns.forEach((spawn, index) => {
+        if (bossIds.has(spawn.enemyId)) {
+          errors.push(`wave ${wave.waveNumber} spawns[${index}]: Boss "${spawn.enemyId}" 只能出現在 isBossWave 為 true 的波次`);
+        }
+      });
+    }
+  }
+  return errors;
+}
+
 export const EnemySchema = z.strictObject({
   id: IdSchema,
   nameKey: z.string().min(1),
@@ -361,7 +592,46 @@ export const EnemySchema = z.strictObject({
   scoreValue: z.number().int().nonnegative().optional(),
   /** 可選：佔位視覺辨識。省略時沿用 S-002 既有敵人外觀。 */
   visual: EnemyVisualSchema.optional(),
+  // ---- S-007 相容式新增（全部可選；省略時沿用 S-006 行為）----
+  /**
+   * 可選：是否為 Boss。省略時為 false。核心依此欄位決定 Boss 血條、階段與 Boss 事件，
+   * 不得依敵人 `id` 寫死分支。高血量沿用既有 `hp`，體型沿用 `radius`、`height` 與 `visual.scale`。
+   */
+  isBoss: z.boolean().optional(),
+  /**
+   * 可選：身體命中的傷害倍率（護甲）。最終身體傷害 = 既有傷害 × bodyDamageMultiplier。
+   * 省略時為 1；< 1 表示有護甲。
+   */
+  bodyDamageMultiplier: z.number().finite().positive().max(10).optional(),
+  /**
+   * 可選：頭部弱點的傷害倍率。最終頭部傷害 = 既有爆頭傷害（已含武器 headshotMultiplier）× weakpointMultiplier。
+   * 省略時為 1。
+   */
+  weakpointMultiplier: z.number().finite().positive().max(10).optional(),
+  /** 可選：Boss 第 0 階段（登場時）的名稱多語系鍵。省略時 HUD 只顯示 `nameKey`。 */
+  phaseNameKey: z.string().min(1).optional(),
+  /** 可選：Boss 後續階段，`hpThresholdRatio` 須嚴格遞減。只可在 `isBoss: true` 時提供。 */
+  phases: z.array(BossPhaseSchema).min(1).max(5).optional(),
   drops: z.array(DropSchema)
+}).superRefine((enemy, ctx) => {
+  const bossOnly = ['bodyDamageMultiplier', 'weakpointMultiplier', 'phaseNameKey', 'phases'] as const;
+  if (enemy.isBoss !== true) {
+    for (const key of bossOnly) {
+      if (enemy[key] !== undefined) {
+        ctx.addIssue({ code: 'custom', path: [key], message: `${key} 只可在 isBoss 為 true 時提供` });
+      }
+    }
+  }
+  enemy.phases?.forEach((phase, index) => {
+    const prev = index > 0 ? enemy.phases?.[index - 1] : undefined;
+    if (prev && !(phase.hpThresholdRatio < prev.hpThresholdRatio)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['phases', index, 'hpThresholdRatio'],
+        message: `phases 的 hpThresholdRatio 須嚴格遞減，第 ${index + 1} 筆 ${phase.hpThresholdRatio} 不小於前一筆 ${prev.hpThresholdRatio}`
+      });
+    }
+  });
 });
 
 /**
@@ -529,6 +799,62 @@ export type WavesConfig = z.infer<typeof WavesConfigSchema>;
 export type SavePendingSpawn = z.infer<typeof SavePendingSpawnSchema>;
 export type SaveWaveState = z.infer<typeof SaveWaveStateSchema>;
 
+export type PickupKind = z.infer<typeof PickupKindSchema>;
+export type PickupShape = z.infer<typeof PickupShapeSchema>;
+export type PickupSource = z.infer<typeof PickupSourceSchema>;
+export type PickupVisual = z.infer<typeof PickupVisualSchema>;
+export type PickupItemConfig = z.infer<typeof PickupItemConfigSchema>;
+export type PickupDropRules = z.infer<typeof PickupDropRulesSchema>;
+export type PickupSupplyPoint = z.infer<typeof PickupSupplyPointSchema>;
+export type PickupsConfig = z.infer<typeof PickupsConfigSchema>;
+export type BossPhaseVisual = z.infer<typeof BossPhaseVisualSchema>;
+export type BossPhase = z.infer<typeof BossPhaseSchema>;
+
+/** 場上尚未拾取的補給（S-007，SaveV1 可選欄位）。座標為核心座標。 */
+export const SavePickupSchema = z.strictObject({
+  /** 補給實體唯一識別碼，格式 `pickup_<n>`，`n` 由 `pickupDropState.nextPickupSeq` 配發。 */
+  instanceId: z.string().min(1),
+  /** 對應 pickups.json 的 items[].id。 */
+  pickupId: IdSchema,
+  kind: PickupKindSchema,
+  x: z.number().finite(),
+  y: z.number().finite(),
+  z: z.number().finite(),
+  /** 剩餘存在時間（毫秒，≥ 0）。 */
+  remainingLifetimeMs: z.number().finite().nonnegative(),
+  source: PickupSourceSchema,
+  /** 可選：來源敵人的 instanceId（`enemy_drop`）。 */
+  sourceInstanceId: z.string().min(1).optional(),
+  /** 可選：來源補給點 ID（`supply_point`）。 */
+  supplyPointId: IdSchema.optional()
+}).superRefine((pickup, ctx) => {
+  if (pickup.source === 'enemy_drop' && pickup.supplyPointId !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['supplyPointId'], message: 'enemy_drop 不可提供 supplyPointId' });
+  }
+  if (pickup.source === 'supply_point' && pickup.sourceInstanceId !== undefined) {
+    ctx.addIssue({ code: 'custom', path: ['sourceInstanceId'], message: 'supply_point 不可提供 sourceInstanceId' });
+  }
+});
+
+/**
+ * 補給掉落的決定性狀態（S-007，SaveV1 可選欄位）。
+ * 省略時視為 `{ killsSinceLastDrop: 0, nextPickupSeq: 1, spawnedSupplyWaves: [] }`。
+ */
+export const SavePickupDropStateSchema = z.strictObject({
+  /** 自上次成功掉落以來，計入保底的擊殺數（≥ 0）。 */
+  killsSinceLastDrop: z.number().int().nonnegative(),
+  /** 下一個補給實體序號（≥ 1）。 */
+  nextPickupSeq: z.number().int().min(1),
+  /** 已執行過整備期補給點生成的波次編號（即將開始的波次，≥ 2），不可重複。 */
+  spawnedSupplyWaves: z.array(z.number().int().min(2))
+}).refine(
+  (state) => new Set(state.spawnedSupplyWaves).size === state.spawnedSupplyWaves.length,
+  'spawnedSupplyWaves 不可重複'
+);
+
+export type SavePickup = z.infer<typeof SavePickupSchema>;
+export type SavePickupDropState = z.infer<typeof SavePickupDropStateSchema>;
+
 export const SaveRunStateSchema = z.strictObject({
   seed: z.number().int().nonnegative(),
   tick: z.number().int().nonnegative(),
@@ -563,7 +889,13 @@ export const SaveRunStateSchema = z.strictObject({
    * 可選：S-006 波次進度。省略時（S-003／S-004 舊檔）表示該局不是波次模式，
    * 讀檔後由核心沿用舊的單場遭遇規則。
    */
-  wave: SaveWaveStateSchema.optional()
+  wave: SaveWaveStateSchema.optional(),
+  /**
+   * 可選：S-007 場上尚未拾取的補給。省略時視為沒有場上補給。`instanceId` 不可重複。
+   */
+  pickups: z.array(SavePickupSchema).optional(),
+  /** 可選：S-007 補給掉落的決定性狀態。省略時視為初始值。 */
+  pickupDropState: SavePickupDropStateSchema.optional()
 }).refine(
   (run) => run.activeWeaponId === undefined || run.weapons === undefined
     || run.weapons.some((weapon) => weapon.weaponId === run.activeWeaponId),
@@ -575,6 +907,10 @@ export const SaveRunStateSchema = z.strictObject({
   (run) => run.weapons === undefined
     || new Set(run.weapons.map((weapon) => weapon.weaponId)).size === run.weapons.length,
   'weapons 的 weaponId 不可重複'
+).refine(
+  (run) => run.pickups === undefined
+    || new Set(run.pickups.map((pickup) => pickup.instanceId)).size === run.pickups.length,
+  'pickups 的 instanceId 不可重複'
 );
 
 

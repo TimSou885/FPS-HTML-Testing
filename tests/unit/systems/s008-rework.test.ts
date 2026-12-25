@@ -46,7 +46,7 @@ function snap(tick: number, fireMode: 'semi' | 'auto' = 'auto'): GameSnapshot {
       hasUnobstructedEnemy: true, enemyInstanceId: 'e1', enemyId: 'grunt',
       distance: 5, blockedByCover: false, inHeadZone: false
     }
-  } as GameSnapshot;
+  } as unknown as GameSnapshot;
 }
 
 const oneHand = (mode: 'one-hand-right' | 'one-hand-left', autoFireEnabled: boolean): ControlSettings => ({

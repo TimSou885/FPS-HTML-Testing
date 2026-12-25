@@ -1,11 +1,22 @@
+import type { CommandResult, GameCommand } from './contracts/game';
 import { createGameSession } from './core/gameplay';
 import {
   createFirstPersonView,
   type FirstPersonStatus,
   type RenderSource
 } from './engine';
-import { createPlayerInput, type PlayerInput } from './platform';
-import { createCombatHud, detectLocale, type CombatHud } from './ui';
+import {
+  createLocalSaveStore,
+  createPlayerInput,
+  type PlayerInput
+} from './platform';
+import {
+  createCombatHud,
+  createGameMenu,
+  detectLocale,
+  type CombatHud,
+  type GameMenu
+} from './ui';
 
 const DEFAULT_SEED = 1;
 const UNSUPPORTED_MESSAGE =
@@ -16,6 +27,7 @@ const appEl = document.querySelector<HTMLElement>('#app');
 if (!appEl) throw new Error('Missing #app');
 const app: HTMLElement = appEl;
 
+const gameVersion = import.meta.env.VITE_COMMIT_SHA ?? '0.1.0';
 document.documentElement.dataset.version =
   import.meta.env.VITE_COMMIT_SHA ?? 'development';
 
@@ -40,28 +52,49 @@ app.appendChild(notice);
 
 const locale = detectLocale();
 const session = createGameSession();
-session.dispatch({ type: 'game.start', seed: DEFAULT_SEED });
+const saveStore = createLocalSaveStore();
 
 let input: PlayerInput | null = null;
 let hud: CombatHud | null = null;
+let menu: GameMenu | null = null;
 
-function syncHudAndOutcome(): void {
-  const snap = session.snapshot();
-  hud?.update(snap);
-  if (snap.phase === 'game-over') {
-    input?.setEnabled(false);
-    if (document.pointerLockElement === view.canvas) {
-      document.exitPointerLock?.();
-    }
+function releasePointerLock(): void {
+  if (document.pointerLockElement === view.canvas) {
+    document.exitPointerLock?.();
   }
+}
+
+function syncUiAndInput(): void {
+  const snap = session.snapshot();
+  const isPlaying = snap.phase === 'playing';
+  hud?.update(snap);
+  menu?.update(snap);
+  input?.setEnabled(isPlaying && view.status() === 'running');
+  if (!isPlaying) {
+    releasePointerLock();
+  }
+}
+
+function dispatchCommand(command: GameCommand): CommandResult {
+  const result = session.dispatch(command);
+  if (
+    result.ok &&
+    (command.type === 'game.restart' || command.type === 'game.load')
+  ) {
+    view.reset();
+  }
+  syncUiAndInput();
+  return result;
 }
 
 const renderSource: RenderSource = {
   snapshot: () => session.snapshot(),
   step(deltaMs: number) {
-    input?.drain();
+    if (session.snapshot().phase === 'playing') {
+      input?.drain();
+    }
     session.step(deltaMs);
-    syncHudAndOutcome();
+    syncUiAndInput();
   },
   interpolationAlpha: () => session.interpolationAlpha()
 };
@@ -72,10 +105,12 @@ function applyStatus(status: FirstPersonStatus): void {
     notice.textContent = UNSUPPORTED_MESSAGE;
     notice.style.display = 'flex';
     input?.setEnabled(false);
+    releasePointerLock();
   } else if (status === 'context-lost') {
     notice.textContent = CONTEXT_LOST_MESSAGE;
     notice.style.display = 'flex';
     input?.setEnabled(false);
+    releasePointerLock();
   } else {
     notice.textContent = '';
     notice.style.display = 'none';
@@ -91,12 +126,30 @@ const view = createFirstPersonView({
   onStatusChange: applyStatus
 });
 
+function handleVisibilityChange(): void {
+  if (
+    document.visibilityState === 'hidden' &&
+    session.snapshot().phase === 'playing'
+  ) {
+    dispatchCommand({ type: 'game.pause' });
+  }
+}
+
 if (view.status() === 'unsupported') {
   view.canvas.style.display = 'none';
 } else {
   hud = createCombatHud({
     container: app,
     events: session.events,
+    locale
+  });
+  menu = createGameMenu({
+    container: app,
+    saveStore,
+    onCommand: dispatchCommand,
+    exportRunState: () => session.exportRunState(),
+    defaultSeed: DEFAULT_SEED,
+    gameVersion,
     locale
   });
   input = createPlayerInput({
@@ -106,8 +159,9 @@ if (view.status() === 'unsupported') {
     onCommand: (command) => session.dispatch(command)
   });
   input.attach();
-  syncHudAndOutcome();
   view.start();
+  syncUiAndInput();
+  document.addEventListener('visibilitychange', handleVisibilityChange);
 }
 
 applyStatus(view.status());
@@ -118,11 +172,12 @@ function cleanup(): void {
   if (cleanedUp) return;
   cleanedUp = true;
   window.removeEventListener('pagehide', cleanup);
-  if (document.pointerLockElement === view.canvas) {
-    document.exitPointerLock?.();
-  }
+  document.removeEventListener('visibilitychange', handleVisibilityChange);
+  releasePointerLock();
   input?.detach();
   input = null;
+  menu?.dispose();
+  menu = null;
   hud?.dispose();
   hud = null;
   view.dispose();

@@ -168,7 +168,7 @@ export interface GameSnapshot {
     maxHp: number;
     /** 可選：垂直速度（核心 z 軸，世界單位／秒；向上為正，S-004）。 */
     vz?: number;
-    /** 可選：眼睛相對腳底的高度（世界單位，S-004）。玩家腳底高度仍為既有 `z`；眼睛的核心高度為 `z + eyeHeight`。 */
+    /** 可選：眼睛在核心世界座標的絕對高度（z 軸，公尺，S-004）。與既有 `z` 同一基準（站立時 `z = 1.6`）；渲染層直接以 `eyeHeight ?? z` 作為相機高度，不可再疊加到 `z` 上。 */
     eyeHeight?: number;
     /** 可選：是否站在地面（S-004；未提供時視為 `true`）。 */
     grounded?: boolean;

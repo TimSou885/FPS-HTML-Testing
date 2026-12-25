@@ -1,4 +1,5 @@
 import type { CommandResult, GameCommand } from './contracts/game';
+import { WeaponsConfigSchema } from './contracts/schemas';
 import { createGameSession } from './core/gameplay';
 import {
   createFirstPersonView,
@@ -17,6 +18,7 @@ import {
   type CombatHud,
   type GameMenu
 } from './ui';
+import weaponsRaw from '../data/configs/weapons.json';
 
 const DEFAULT_SEED = 1;
 const UNSUPPORTED_MESSAGE =
@@ -51,7 +53,14 @@ Object.assign(notice.style, {
 app.appendChild(notice);
 
 const locale = detectLocale();
-const session = createGameSession();
+const weapons = WeaponsConfigSchema.parse(weaponsRaw);
+const weaponSlots = [...weapons.weapons]
+  .sort(
+    (a, b) =>
+      (a.slot ?? Number.MAX_SAFE_INTEGER) - (b.slot ?? Number.MAX_SAFE_INTEGER)
+  )
+  .map((weapon) => weapon.id);
+const session = createGameSession({ weapons });
 const saveStore = createLocalSaveStore();
 
 let input: PlayerInput | null = null;
@@ -69,6 +78,10 @@ function syncUiAndInput(): void {
   const isPlaying = snap.phase === 'playing';
   hud?.update(snap);
   menu?.update(snap);
+  const weaponId = snap.player.weapon?.weaponId;
+  if (weaponId !== undefined) {
+    input?.setActiveWeapon?.(weaponId);
+  }
   input?.setEnabled(isPlaying && view.status() === 'running');
   if (!isPlaying) {
     releasePointerLock();
@@ -156,6 +169,8 @@ if (view.status() === 'unsupported') {
     surface: view.canvas,
     controlsContainer: app,
     locale,
+    weaponSlots,
+    initialWeaponId: weapons.defaultWeaponId,
     onCommand: (command) => session.dispatch(command)
   });
   input.attach();

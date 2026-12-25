@@ -1,7 +1,7 @@
 import { readFile, readdir } from 'node:fs/promises';
 import { z } from 'zod';
 import {
-  EnemySchema, ItemSchema, LevelSchema, LocaleSchema
+  EnemySchema, ItemSchema, LevelSchema, LocaleSchema, WeaponsConfigSchema
 } from '../src/contracts/schemas';
 
 const errors: string[] = [];
@@ -39,6 +39,8 @@ const manifest = await load(
 );
 const zh = await load('data/locales/zh-TW.json', LocaleSchema) ?? {};
 const en = await load('data/locales/en.json', LocaleSchema) ?? {};
+const weaponsConfig = await load('data/configs/weapons.json', WeaponsConfigSchema);
+const weapons = weaponsConfig?.weapons ?? [];
 
 const itemIds = uniqueIds('items', items);
 const enemyIds = uniqueIds('enemies', enemies);
@@ -74,6 +76,15 @@ for (const file of (await readdir('data/levels')).filter((f) => f.endsWith('.jso
 }
 uniqueIds('levels', levels);
 
+for (const weapon of weapons) {
+  if (!Object.hasOwn(zh, weapon.nameKey)) {
+    errors.push(`weapons ${weapon.id}: missing text "${weapon.nameKey}" in zh-TW`);
+  }
+  if (!Object.hasOwn(en, weapon.nameKey)) {
+    errors.push(`weapons ${weapon.id}: missing text "${weapon.nameKey}" in en`);
+  }
+}
+
 for (const key of new Set([...Object.keys(zh), ...Object.keys(en)])) {
   if (!Object.hasOwn(zh, key)) errors.push(`zh-TW: missing "${key}"`);
   if (!Object.hasOwn(en, key)) errors.push(`en: missing "${key}"`);
@@ -84,5 +95,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `Data OK: ${items.length} items, ${enemies.length} enemies, ${levels.length} levels`
+  `Data OK: ${items.length} items, ${enemies.length} enemies, ${levels.length} levels, ${weapons.length} weapons`
 );

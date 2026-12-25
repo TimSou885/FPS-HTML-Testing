@@ -64,5 +64,13 @@
   "hud.boss_appeared": "Heavy boss incoming",
   "hud.boss_enraged": "Boss enraged",
   "hud.boss_defeated": "Boss defeated",
-  "wave.title_5": "Wave 5: Heavy Finale"
+  "wave.title_5": "Wave 5: Heavy Finale",
+  "settings.controls": "Controls",
+  "settings.controls.mode": "Control Mode",
+  "settings.controls.two_hand": "Two-Hand",
+  "settings.controls.one_hand_right": "One-Hand (Right)",
+  "settings.controls.one_hand_left": "One-Hand (Left)",
+  "settings.controls.auto_fire": "Auto-Fire",
+  "settings.controls.sensitivity": "Touch Sensitivity",
+  "hud.auto_fire": "Auto-Fire"
 }

@@ -64,5 +64,13 @@
   "hud.boss_appeared": "重裝 Boss 登場",
   "hud.boss_enraged": "Boss 進入狂暴",
   "hud.boss_defeated": "Boss 已被擊敗",
-  "wave.title_5": "第五波：重裝決戰"
+  "wave.title_5": "第五波：重裝決戰",
+  "settings.controls": "操作設定",
+  "settings.controls.mode": "操作模式",
+  "settings.controls.two_hand": "雙手標準",
+  "settings.controls.one_hand_right": "單手（右手）",
+  "settings.controls.one_hand_left": "單手（左手）",
+  "settings.controls.auto_fire": "自動開火",
+  "settings.controls.sensitivity": "觸控靈敏度",
+  "hud.auto_fire": "自動開火"
 }

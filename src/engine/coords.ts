@@ -1,4 +1,4 @@
-import type { GameSnapshot } from '../contracts/game';
+import type { EnemySnapshot, GameSnapshot } from '../contracts/game';
 
 /**
  * 核心座標 → Three.js 座標（渲染層自行對應，不改核心）。
@@ -62,6 +62,37 @@ function lerpAngle(a: number, b: number, t: number): number {
   return result < 0 ? result + TWO_PI : result;
 }
 
+function interpolateEnemies(
+  prevEnemies: ReadonlyArray<EnemySnapshot> | undefined,
+  nextEnemies: ReadonlyArray<EnemySnapshot> | undefined,
+  t: number
+): ReadonlyArray<EnemySnapshot> | undefined {
+  if (nextEnemies === undefined) return undefined;
+  if (!prevEnemies || prevEnemies.length === 0 || nextEnemies.length === 0) {
+    return nextEnemies;
+  }
+  const prevById = new Map<string, EnemySnapshot>();
+  for (const enemy of prevEnemies) {
+    prevById.set(enemy.instanceId, enemy);
+  }
+  return Object.freeze(
+    nextEnemies.map((nextEnemy) => {
+      const prevEnemy = prevById.get(nextEnemy.instanceId);
+      if (!prevEnemy) return nextEnemy;
+      return Object.freeze({
+        instanceId: nextEnemy.instanceId,
+        enemyId: nextEnemy.enemyId,
+        x: lerp(prevEnemy.x, nextEnemy.x, t),
+        y: lerp(prevEnemy.y, nextEnemy.y, t),
+        z: lerp(prevEnemy.z, nextEnemy.z, t),
+        radius: nextEnemy.radius,
+        hp: nextEnemy.hp,
+        maxHp: nextEnemy.maxHp
+      });
+    })
+  );
+}
+
 /**
  * 在前後兩個 Snapshot 之間插值，只讀輸入，回傳新的凍結物件。
  * 只在 tick 連續遞增 1 時插值；其他情況（暫停、重置、跳步）直接用 next。
@@ -75,6 +106,7 @@ export function interpolateSnapshots(
   const t = Number.isFinite(alpha) ? Math.min(1, Math.max(0, alpha)) : 1;
   const a = prev.player;
   const b = next.player;
+  const enemies = interpolateEnemies(prev.enemies, next.enemies, t);
   return Object.freeze({
     tick: next.tick,
     phase: next.phase,
@@ -87,6 +119,11 @@ export function interpolateSnapshots(
       hp: b.hp,
       maxHp: b.maxHp
     }),
-    inventory: next.inventory
+    inventory: next.inventory,
+    ...(enemies !== undefined ? { enemies } : {}),
+    ...(next.outcome !== undefined ? { outcome: next.outcome } : {}),
+    ...(next.fireCooldownMs !== undefined
+      ? { fireCooldownMs: next.fireCooldownMs }
+      : {})
   });
 }

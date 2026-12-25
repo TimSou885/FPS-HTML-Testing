@@ -17,9 +17,9 @@
     "category": "weapon",
     "priority": "key",
     "sizeMeters": [
-      0.314,
+      0.311,
       0.322,
-      0.835
+      0.838
     ],
     "pivot": "custom",
     "collider": "none",

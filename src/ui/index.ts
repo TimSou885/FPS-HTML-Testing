@@ -1,12 +1,30 @@
-export { createCombatHud } from './combat-hud';
-export type { CombatHud, CombatHudOptions } from './combat-hud';
-export { createGameMenu } from './game-menu';
-export type {
-  GameMenu,
-  GameMenuFeedback,
-  GameMenuOptions
+export {
+  createBossHud,
+  type BossHud,
+  type BossHudOptions
+} from './boss-hud';
+export {
+  createCombatHud,
+  type CombatHud,
+  type CombatHudOptions
+} from './combat-hud';
+export {
+  createGameMenu,
+  type GameMenu,
+  type GameMenuFeedback,
+  type GameMenuOptions
 } from './game-menu';
-export { createWaveHud } from './wave-hud';
-export type { WaveHud, WaveHudOptions } from './wave-hud';
-export { detectLocale, formatMessage, t, tWithFallback } from './i18n';
-export type { Locale } from './i18n';
+export {
+  createWaveHud,
+  type WaveHud,
+  type WaveHudOptions
+} from './wave-hud';
+export {
+  detectLocale,
+  formatMessage,
+  S007_FALLBACK_MESSAGES,
+  t,
+  tWithFallback,
+  WAVE_FALLBACK_MESSAGES,
+  type Locale
+} from './i18n';

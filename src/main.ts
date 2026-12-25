@@ -88,7 +88,7 @@ function releasePointerLock(): void {
   }
 }
 
-function syncUiAndInput(): void {
+function syncUiAndInput(deltaMs = 0): void {
   const snap = session.snapshot();
   const isPlaying = snap.phase === 'playing';
   hud?.update(snap);
@@ -98,6 +98,10 @@ function syncUiAndInput(): void {
     input?.setActiveWeapon?.(weaponId);
   }
   input?.setEnabled(isPlaying && view.status() === 'running');
+  // S-008：餵入最新唯讀 Snapshot 步進自動開火。影格迴圈傳入本幀 deltaMs；
+  // 開始／暫停／繼續／重開等離散步進傳 0，避免暫停期間的時間被累計。
+  // 離開 playing 時 setEnabled(false) 已釋放扳機，這裡再以非 playing 快照確保自動開火停止。
+  input?.updateSnapshot?.(snap, deltaMs);
   if (!isPlaying) {
     releasePointerLock();
   }
@@ -122,7 +126,7 @@ const renderSource: RenderSource = {
       input?.drain();
     }
     session.step(deltaMs);
-    syncUiAndInput();
+    syncUiAndInput(deltaMs);
   },
   interpolationAlpha: () => session.interpolationAlpha()
 };
@@ -175,6 +179,11 @@ if (view.status() === 'unsupported') {
     container: app,
     saveStore,
     onCommand: dispatchCommand,
+    // S-008：設定面板已寫入 controls 鍵；轉交輸入層與 HUD（使用者操作時兩者皆已建立）。
+    onControlSettingsChange: (settings) => {
+      input?.setControlSettings?.(settings);
+      hud?.setControlSettings?.(settings);
+    },
     exportRunState: () => session.exportRunState(),
     defaultSeed: DEFAULT_SEED,
     gameVersion,
@@ -189,6 +198,12 @@ if (view.status() === 'unsupported') {
     onCommand: (command) => session.dispatch(command)
   });
   input.attach();
+  // S-008：以選單面板讀到的持久化設定對齊輸入層與 HUD（attach 會重新讀取設定鍵）。
+  const initialControlSettings = menu.getControlSettings?.();
+  if (initialControlSettings) {
+    input.setControlSettings?.(initialControlSettings);
+    hud.setControlSettings?.(initialControlSettings);
+  }
   view.start();
   syncUiAndInput();
   document.addEventListener('visibilitychange', handleVisibilityChange);

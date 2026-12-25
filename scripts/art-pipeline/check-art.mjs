@@ -40,7 +40,7 @@ for (const file of files) {
         need(Math.max(t.width, t.height) <= rule.texture, `${file} 貼圖過大: ${t.name} ${t.width}x${t.height}`);
       if (info.requiredExtensions.length)
         warnings.push(`${file} 引擎須支援: ${info.requiredExtensions.join(', ')}`);
-      const { errors: _, warnings: __, nodeNames: ___, ...metrics } = info;
+      const { errors: _, warnings: __, nodeNames: ___, ...metrics } = info; void _; void __; void ___;
       Object.assign(item, metrics);
     } else if (['.png', '.webp', '.jpg', '.jpeg'].includes(ext)) {
       const size = imageSize(fs.readFileSync(file));

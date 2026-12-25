@@ -14,6 +14,7 @@ import {
 } from 'three';
 import type { GameSnapshot } from '../contracts/game';
 import { firstPersonCameraPose, interpolateSnapshots } from './coords';
+import { createCoverVisuals, type CoverVisuals } from './cover-visuals';
 import { createEnemyVisuals, type EnemyVisuals } from './enemy-visuals';
 
 /**
@@ -74,6 +75,7 @@ function supportsWebGL2(): boolean {
 
 interface PlaceholderScene {
   readonly scene: Scene;
+  setReferenceBoxesVisible(visible: boolean): void;
   dispose(): void;
 }
 
@@ -106,11 +108,13 @@ function buildPlaceholderScene(): PlaceholderScene {
     [-5, 2, 3, 1],
     [-3, -4, 1.2, 0]
   ];
+  const boxMeshes: Mesh[] = [];
   for (const [cx, cy, size, materialIndex] of boxes) {
     const mesh = new Mesh(boxGeometry, boxMaterials[materialIndex] ?? boxMaterials[0]);
     mesh.scale.setScalar(size);
     mesh.position.set(cx, size / 2, -cy);
     scene.add(mesh);
+    boxMeshes.push(mesh);
   }
 
   const hemi = new HemisphereLight(0xddeeff, 0x445533, 1.2);
@@ -121,6 +125,11 @@ function buildPlaceholderScene(): PlaceholderScene {
 
   return {
     scene,
+    setReferenceBoxesVisible(visible: boolean) {
+      for (const mesh of boxMeshes) {
+        mesh.visible = visible;
+      }
+    },
     dispose() {
       scene.clear();
       groundGeometry.dispose();
@@ -170,6 +179,7 @@ export function createFirstPersonView(
   let renderer: WebGLRenderer | null = null;
   let placeholder: PlaceholderScene | null = null;
   let enemyVisuals: EnemyVisuals | null = null;
+  let coverVisuals: CoverVisuals | null = null;
   let camera: PerspectiveCamera | null = null;
   let running = false;
   let rafId = 0;
@@ -212,6 +222,8 @@ export function createFirstPersonView(
       previous === null
         ? current
         : interpolateSnapshots(previous, current, readAlpha());
+    placeholder.setReferenceBoxesVisible(!(view.covers && view.covers.length > 0));
+    coverVisuals?.sync(view);
     enemyVisuals?.sync(view, frameDeltaMs);
     const pose = firstPersonCameraPose(view.player);
     camera.position.set(pose.position.x, pose.position.y, pose.position.z);
@@ -253,9 +265,12 @@ export function createFirstPersonView(
       renderer = new WebGLRenderer({ canvas, antialias: true });
       placeholder = buildPlaceholderScene();
       enemyVisuals = createEnemyVisuals(placeholder.scene);
+      coverVisuals = createCoverVisuals(placeholder.scene);
       camera = new PerspectiveCamera(75, 1, 0.1, 200);
       camera.rotation.order = 'YXZ';
     } catch {
+      coverVisuals?.dispose();
+      coverVisuals = null;
       enemyVisuals?.dispose();
       enemyVisuals = null;
       renderer?.dispose();
@@ -312,12 +327,15 @@ export function createFirstPersonView(
       previous = null;
       current = session.snapshot();
       lastTimeMs = null;
+      coverVisuals?.reset();
       enemyVisuals?.reset();
     },
     dispose() {
       if (status === 'disposed') return;
       stopLoop();
       for (const cleanup of cleanups.splice(0)) cleanup();
+      coverVisuals?.dispose();
+      coverVisuals = null;
       enemyVisuals?.dispose();
       enemyVisuals = null;
       placeholder?.dispose();

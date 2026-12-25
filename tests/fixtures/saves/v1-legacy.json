@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "gameVersion": "0.1.0",
+  "updatedAt": "2026-12-25T05:00:00.000Z",
+  "player": {
+    "level": 1,
+    "gold": 0
+  },
+  "inventory": [
+    {
+      "itemId": "medkit",
+      "quantity": 2
+    }
+  ]
+}

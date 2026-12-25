@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 99,
+  "gameVersion": "9.0.0",
+  "updatedAt": "2026-12-25T06:00:00.000Z",
+  "player": {
+    "level": 5,
+    "gold": 999
+  },
+  "inventory": []
+}

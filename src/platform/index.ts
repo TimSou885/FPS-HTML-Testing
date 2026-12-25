@@ -12,3 +12,11 @@ export type {
   MoveCommand,
   MoveSource
 } from './input/input-model';
+export {
+  createLocalSaveStore,
+  DEFAULT_SAVE_STORAGE_KEY
+} from './storage/local-save-store';
+export type {
+  LocalSaveStoreOptions,
+  StorageAdapter
+} from './storage/local-save-store';

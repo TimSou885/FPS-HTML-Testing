@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "gameVersion": "0.1.0",
+  "updatedAt": "2026-12-25T06:00:00.000Z",
+  "player": {
+    "level": 1,
+    "gold": 0
+  },
+  "inventory": [],
+  "run": {
+    "seed": 1,
+    "tick": 10,
+    "player": {
+      "x": 0,
+      "y": 0,
+      "z": 1.6,
+      "facing": 0,
+      "pitch": 0,
+      "hp": 150,
+      "maxHp": 100
+    },
+    "fireCooldownMs": 0,
+    "enemies": []
+  }
+}

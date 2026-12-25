@@ -136,3 +136,13 @@
 - 手改 `assets/manifest.json`。
 - 路徑不符合 `assets/<kind>/<group>/<name>.<ext>`。
 - 把佔位素材當作正式美術呈現而未標明【佔位】。
+
+## S-005 正式視覺方向（Art-only 指向）
+
+> 狀態：LOCKED（Owner Chin Hou 於 2026-12-25 21:32 Asia/Macau 拍板）。本節只作指向，不改寫上方 S-001 與 S-002 佔位歷史。
+
+- Owner 北極星：「Three.js 版 Call of Duty」——Three.js 版現代寫實軍事戰術 FPS。第一人稱雙武器（手槍＋突擊步槍）具硬表面金屬／聚合物質感；現代戰術軍事敵人輪廓清晰；現代軍事掩體戰場以混凝土、沙包、軍用箱構成，受光層次清楚。
+- 底線：100% 原創或合法授權（CC0／MIT 等可查核授權）。嚴禁抄襲或使用任何 Call of Duty 版權素材、知名角色或真實軍火商標。在 Three.js WebGL 2 下兼顧手機 60fps 與初始 5 MiB 包體。
+- **S-005 正式視覺方向以 `docs/quality/ART_GUIDE.md` 為唯一權威規格**（色票、燈光、比例、PBR、Art 預算、代表資產與驗收流程）。
+- 音效、SFX、BGM 與語音只屬 Audio Director，規格見 `docs/quality/AUDIO_GUIDE.md`。本文件不重複音訊規格。
+- 視覺素材授權見 `docs/ASSET_LICENSES.md`。

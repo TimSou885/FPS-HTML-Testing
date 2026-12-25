@@ -13,6 +13,8 @@ export {
   createEnemyVisuals
 } from './enemy-visuals';
 export type { EnemyVisuals } from './enemy-visuals';
+export { createCoverVisuals } from './cover-visuals';
+export type { CoverVisuals } from './cover-visuals';
 export { createFirstPersonView } from './first-person-view';
 export type {
   FirstPersonStatus,

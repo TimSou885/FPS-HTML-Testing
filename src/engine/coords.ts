@@ -107,6 +107,18 @@ function interpolateEnemies(
           : {}),
         ...(nextEnemy.lastHitZone !== undefined
           ? { lastHitZone: nextEnemy.lastHitZone }
+          : {}),
+        ...(nextEnemy.archetype !== undefined
+          ? { archetype: nextEnemy.archetype }
+          : {}),
+        ...(nextEnemy.nameKey !== undefined
+          ? { nameKey: nextEnemy.nameKey }
+          : {}),
+        ...(nextEnemy.visual !== undefined
+          ? { visual: nextEnemy.visual }
+          : {}),
+        ...(nextEnemy.attackState !== undefined
+          ? { attackState: nextEnemy.attackState }
           : {})
       });
     })
@@ -191,6 +203,9 @@ export function interpolateSnapshots(
       ? { comboTimerMs: next.comboTimerMs }
       : {}),
     ...(next.maxCombo !== undefined ? { maxCombo: next.maxCombo } : {}),
-    ...(next.hitmarker !== undefined ? { hitmarker: next.hitmarker } : {})
+    ...(next.hitmarker !== undefined ? { hitmarker: next.hitmarker } : {}),
+    ...(next.wave !== undefined ? { wave: next.wave } : {}),
+    ...(next.covers !== undefined ? { covers: next.covers } : {}),
+    ...(next.arenaId !== undefined ? { arenaId: next.arenaId } : {})
   });
 }

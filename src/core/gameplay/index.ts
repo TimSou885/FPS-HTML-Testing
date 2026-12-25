@@ -6,6 +6,7 @@ export {
   JUMP_VELOCITY,
   GRAVITY,
   EYE_HEIGHT,
+  PLAYER_RADIUS,
   PLAYER_FIRE_DAMAGE,
   PLAYER_FIRE_COOLDOWN_MS,
   ENEMY_HEIGHT,
@@ -20,4 +21,5 @@ export type {
   GameplaySession,
   GameplaySessionOptions
 } from './session';
+export { resolveEnemiesConfig } from './enemies-config';
 export { DEFAULT_WEAPONS_CONFIG } from './weapons';

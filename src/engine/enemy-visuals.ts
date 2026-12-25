@@ -1,24 +1,30 @@
 import {
+  BoxGeometry,
   CapsuleGeometry,
+  CylinderGeometry,
   Group,
   Mesh,
   MeshStandardMaterial,
+  OctahedronGeometry,
   Scene,
   SphereGeometry,
   TorusGeometry
 } from 'three';
-import type { EnemySnapshot, GameSnapshot } from '../contracts/game';
+import type {
+  EnemyArchetype,
+  EnemySnapshot,
+  GameSnapshot
+} from '../contracts/game';
+import type { EnemySilhouette } from '../contracts/schemas';
 import { coreToThree } from './coords';
 
 /**
- * S-002 / S-003 / S-004 程序化敵人 3D 佔位視覺（依 docs/ART_GUIDE.md）。
- * - 軀幹：CapsuleGeometry 深洋紅 #C2185B，水平半徑嚴格對齊 EnemySnapshot.radius。
- * - 頭部標記：SphereGeometry 亮粉紅 #FF4FA3（含少量 emissive），高度對齊 EnemySnapshot.headHeight。
- * - 底座環：TorusGeometry 亮粉紅 #FF4FA3，半徑對齊 EnemySnapshot.radius。
- * - 受擊閃白：一般命中切換閃白材質（#FFFFFF / emissive #FFF36A），持續 100 ms；
- *   爆頭命中（lastHitZone === 'head'）頭部切換高明度金黃閃爍材質（#FFF36A），持續 140 ms。
+ * S-002 / S-003 / S-004 / S-006 程序化敵人 3D 佔位視覺（依 docs/ART_GUIDE.md 與 ADR-005）。
+ * - 支援 EnemySnapshot.visual（silhouette / scale / primaryColor / accentColor / eyeColor），
+ *   省略時沿用 S-002 預設深洋紅 #C2185B + 亮粉紅 #FF4FA3 外觀。
+ * - 四種佔位輪廓皆共用預建幾何體與顏色快取材質，兼顧手機 60fps 與顯存清理。
+ * - 受擊閃白：一般命中 100 ms，爆頭命中 140 ms。
  * - 擊敗回饋：縮小並淡出 200 ms 後移除並釋放獨立克隆材質。
- * - S-003：重開、讀檔或階段重置時立即清空活動與擊敗殘影並釋放資源，paused 階段凍結視覺計時。
  */
 
 export const ENEMY_VISUAL_HEIGHT = 1.7;
@@ -34,11 +40,29 @@ const RING_TUBE = 0.06;
 /** 單幀正常補算上限為 5 步；超過此值視為讀檔或外部跳轉，直接清空重建。 */
 const MAX_CONTINUOUS_TICK_JUMP = 10;
 
+const DEFAULT_PRIMARY_COLOR = 0xc2185b;
+const DEFAULT_ACCENT_COLOR = 0xff4fa3;
+
+const ARCHETYPE_DEFAULT_SILHOUETTE: Record<EnemyArchetype, EnemySilhouette> = {
+  infantry: 'humanoid',
+  rusher: 'slim',
+  suppressor: 'bulky'
+};
+
+function parseHexColor(hex: string | undefined, fallback: number): number {
+  if (!hex || !/^#[0-9a-fA-F]{6}$/.test(hex)) return fallback;
+  return Number.parseInt(hex.slice(1), 16);
+}
+
 interface ActiveEntry {
   readonly group: Group;
   readonly body: Mesh;
   readonly head: Mesh;
   readonly ring: Mesh;
+  readonly baseBodyMaterial: MeshStandardMaterial;
+  readonly baseHeadMaterial: MeshStandardMaterial;
+  readonly silhouette: EnemySilhouette;
+  readonly visualScale: number;
   lastHp: number;
   flashRemainingMs: number;
   headshotFlash: boolean;
@@ -61,21 +85,40 @@ export interface EnemyVisuals {
 }
 
 export function createEnemyVisuals(scene: Scene): EnemyVisuals {
-  const bodyGeometry = new CapsuleGeometry(1, UNIT_CAPSULE_LENGTH, 6, 12);
+  // 共用輪廓幾何體
+  const humanoidGeometry = new CapsuleGeometry(1, UNIT_CAPSULE_LENGTH, 6, 12);
+  const slimGeometry = new CylinderGeometry(0.65, 0.85, 1, 10);
+  const bulkyGeometry = new BoxGeometry(1.75, 1, 1.5);
+  const droneGeometry = new OctahedronGeometry(1, 0);
+
   const headGeometry = new SphereGeometry(HEAD_RADIUS, 12, 10);
   const ringGeometry = new TorusGeometry(1, RING_TUBE, 8, 24);
 
-  const bodyMaterial = new MeshStandardMaterial({ color: 0xc2185b });
-  const headMaterial = new MeshStandardMaterial({
-    color: 0xff4fa3,
-    emissive: 0xff4fa3,
-    emissiveIntensity: 0.35
-  });
-  const ringMaterial = new MeshStandardMaterial({
-    color: 0xff4fa3,
-    emissive: 0xff4fa3,
-    emissiveIntensity: 0.25
-  });
+  const bodyMaterials = new Map<number, MeshStandardMaterial>();
+  const accentMaterials = new Map<number, MeshStandardMaterial>();
+
+  function getBodyMaterial(hex: number): MeshStandardMaterial {
+    let mat = bodyMaterials.get(hex);
+    if (!mat) {
+      mat = new MeshStandardMaterial({ color: hex });
+      bodyMaterials.set(hex, mat);
+    }
+    return mat;
+  }
+
+  function getAccentMaterial(hex: number): MeshStandardMaterial {
+    let mat = accentMaterials.get(hex);
+    if (!mat) {
+      mat = new MeshStandardMaterial({
+        color: hex,
+        emissive: hex,
+        emissiveIntensity: 0.35
+      });
+      accentMaterials.set(hex, mat);
+    }
+    return mat;
+  }
+
   const flashMaterial = new MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xfff36a,
@@ -93,25 +136,79 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
   let lastPhase: GameSnapshot['phase'] | null = null;
   let disposed = false;
 
+  function resolveSilhouette(enemy: EnemySnapshot): EnemySilhouette {
+    if (enemy.visual?.silhouette) return enemy.visual.silhouette;
+    if (enemy.archetype) return ARCHETYPE_DEFAULT_SILHOUETTE[enemy.archetype];
+    return 'humanoid';
+  }
+
+  function geometryForSilhouette(silhouette: EnemySilhouette) {
+    switch (silhouette) {
+      case 'slim':
+        return slimGeometry;
+      case 'bulky':
+        return bulkyGeometry;
+      case 'drone':
+        return droneGeometry;
+      case 'humanoid':
+      default:
+        return humanoidGeometry;
+    }
+  }
+
+  function applyBodyScale(
+    body: Mesh,
+    silhouette: EnemySilhouette,
+    radius: number,
+    visualScale: number
+  ): void {
+    const scaledHeight = ENEMY_VISUAL_HEIGHT * visualScale;
+    const scaledRadius = radius * visualScale;
+    if (silhouette === 'humanoid') {
+      body.scale.set(
+        scaledRadius,
+        scaledHeight / UNIT_CAPSULE_HEIGHT,
+        scaledRadius
+      );
+      body.position.y = scaledHeight / 2;
+    } else if (silhouette === 'drone') {
+      body.scale.set(scaledRadius, scaledRadius * 1.1, scaledRadius);
+      body.position.y = scaledHeight * 0.55;
+    } else {
+      // slim (Cylinder height=1) & bulky (Box height=1)
+      body.scale.set(scaledRadius, scaledHeight, scaledRadius);
+      body.position.y = scaledHeight / 2;
+    }
+  }
+
   function createEntry(enemy: EnemySnapshot): ActiveEntry {
     const group = new Group();
-
-    const body = new Mesh(bodyGeometry, bodyMaterial);
-    body.scale.set(
-      enemy.radius,
-      ENEMY_VISUAL_HEIGHT / UNIT_CAPSULE_HEIGHT,
-      enemy.radius
+    const silhouette = resolveSilhouette(enemy);
+    const visualScale = enemy.visual?.scale ?? 1;
+    const primaryHex = parseHexColor(
+      enemy.visual?.primaryColor,
+      DEFAULT_PRIMARY_COLOR
     );
-    body.position.y = ENEMY_VISUAL_HEIGHT / 2;
+    const accentHex = parseHexColor(
+      enemy.visual?.accentColor ?? enemy.visual?.eyeColor,
+      DEFAULT_ACCENT_COLOR
+    );
+    const baseBodyMaterial = getBodyMaterial(primaryHex);
+    const baseHeadMaterial = getAccentMaterial(accentHex);
 
-    const head = new Mesh(headGeometry, headMaterial);
-    head.position.y = enemy.headHeight ?? HEAD_Y;
+    const body = new Mesh(geometryForSilhouette(silhouette), baseBodyMaterial);
+    applyBodyScale(body, silhouette, enemy.radius, visualScale);
 
-    const ring = new Mesh(ringGeometry, ringMaterial);
+    const head = new Mesh(headGeometry, baseHeadMaterial);
+    head.position.y = enemy.headHeight ?? HEAD_Y * visualScale;
+    head.scale.setScalar(visualScale);
+
+    const ring = new Mesh(ringGeometry, baseHeadMaterial);
     ring.rotation.x = Math.PI / 2;
     ring.position.y = RING_TUBE;
     ring.scale.set(enemy.radius, enemy.radius, 1);
 
+    // 維持 children 順序：[0]=body, [1]=head, [2]=ring（與既有單元測試對齊）
     group.add(body, head, ring);
     scene.add(group);
 
@@ -120,6 +217,10 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
       body,
       head,
       ring,
+      baseBodyMaterial,
+      baseHeadMaterial,
+      silhouette,
+      visualScale,
       lastHp: enemy.hp,
       flashRemainingMs: 0,
       headshotFlash: false
@@ -154,12 +255,8 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
   ): void {
     const pos = coreToThree(enemy.x, enemy.y, enemy.z);
     entry.group.position.set(pos.x, pos.y, pos.z);
-    entry.body.scale.set(
-      enemy.radius,
-      ENEMY_VISUAL_HEIGHT / UNIT_CAPSULE_HEIGHT,
-      enemy.radius
-    );
-    entry.head.position.y = enemy.headHeight ?? HEAD_Y;
+    applyBodyScale(entry.body, entry.silhouette, enemy.radius, entry.visualScale);
+    entry.head.position.y = enemy.headHeight ?? HEAD_Y * entry.visualScale;
     entry.ring.scale.set(enemy.radius, enemy.radius, 1);
   }
 
@@ -169,8 +266,8 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
     headshot: boolean
   ): void {
     if (!flashing) {
-      entry.body.material = bodyMaterial;
-      entry.head.material = headMaterial;
+      entry.body.material = entry.baseBodyMaterial;
+      entry.head.material = entry.baseHeadMaterial;
       entry.headshotFlash = false;
       return;
     }
@@ -180,7 +277,7 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
   }
 
   function startDefeat(entry: ActiveEntry): void {
-    const fadeMaterial = bodyMaterial.clone();
+    const fadeMaterial = entry.baseBodyMaterial.clone();
     fadeMaterial.transparent = true;
     fadeMaterial.opacity = 1;
     entry.body.material = fadeMaterial;
@@ -228,7 +325,6 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
     const isTitleReset =
       snapshot.phase === 'title' && (active.size > 0 || dying.length > 0);
 
-    // 重開、讀檔或切回主選單時立即清空，不播放假擊敗殘影或殘留閃白。
     if (isPhaseRestartOrLoad || isTickDiscontinuity || isTitleReset) {
       clearActive();
       clearDying();
@@ -284,12 +380,16 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
     disposed = true;
     clearActive();
     clearDying();
-    bodyGeometry.dispose();
+    humanoidGeometry.dispose();
+    slimGeometry.dispose();
+    bulkyGeometry.dispose();
+    droneGeometry.dispose();
     headGeometry.dispose();
     ringGeometry.dispose();
-    bodyMaterial.dispose();
-    headMaterial.dispose();
-    ringMaterial.dispose();
+    for (const mat of bodyMaterials.values()) mat.dispose();
+    bodyMaterials.clear();
+    for (const mat of accentMaterials.values()) mat.dispose();
+    accentMaterials.clear();
     flashMaterial.dispose();
     headshotFlashMaterial.dispose();
   }
@@ -303,7 +403,9 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
       (active.get(instanceId)?.flashRemainingMs ?? 0) > 0,
     isHeadshotFlashing: (instanceId: string) => {
       const entry = active.get(instanceId);
-      return entry !== undefined && entry.flashRemainingMs > 0 && entry.headshotFlash;
+      return (
+        entry !== undefined && entry.flashRemainingMs > 0 && entry.headshotFlash
+      );
     },
     dispose
   };

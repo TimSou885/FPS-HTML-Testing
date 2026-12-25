@@ -1,1 +1,8 @@
-{}
+{
+  "enemy.drone_basic": "Basic Drone",
+  "hud.hp": "HP",
+  "hud.enemies_remaining": "Enemies left",
+  "hud.victory": "Victory! All enemies defeated",
+  "hud.defeat": "Defeat. Your HP reached zero",
+  "hud.fire": "Fire"
+}

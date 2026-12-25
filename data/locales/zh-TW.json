@@ -1,1 +1,8 @@
-{}
+{
+  "enemy.drone_basic": "基礎無人機",
+  "hud.hp": "血量",
+  "hud.enemies_remaining": "剩餘敵人",
+  "hud.victory": "勝利！已擊敗全部敵人",
+  "hud.defeat": "失敗，你的血量已歸零",
+  "hud.fire": "開火"
+}

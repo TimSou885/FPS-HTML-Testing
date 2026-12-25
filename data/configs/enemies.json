@@ -1,1 +1,13 @@
-[]
+[
+  {
+    "id": "drone_basic",
+    "nameKey": "enemy.drone_basic",
+    "hp": 30,
+    "attack": 10,
+    "speed": 2.5,
+    "radius": 0.6,
+    "attackRange": 1.5,
+    "attackCooldownMs": 1000,
+    "drops": []
+  }
+]

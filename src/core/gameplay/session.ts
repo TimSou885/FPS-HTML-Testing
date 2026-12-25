@@ -34,6 +34,7 @@ import type {
   WeaponsConfig
 } from '../../contracts/schemas';
 import { resolveEnemiesConfig } from './enemies-config';
+import { computeCrosshairTarget } from './crosshair-target';
 import {
   buildBossSnapshot,
   buildEffectiveBossAiView,
@@ -2318,7 +2319,18 @@ export function createGameSession(
         ? { covers: resolvedArena.coverSnapshots, arenaId: resolvedArena.id }
         : {}),
       ...(frozenPickups !== undefined ? { pickups: frozenPickups } : {}),
-      boss: bossSnapshot
+      boss: bossSnapshot,
+      crosshairTarget: computeCrosshairTarget({
+        phase,
+        eyeX: x,
+        eyeY: y,
+        eyeZ: z,
+        // 與鏡頭準星及開火方向一致：納入後座力偏移（不含隨機擴散）。
+        facing: facing + recoilYaw,
+        pitch: clamp(pitch + recoilPitch, -PITCH_LIMIT, PITCH_LIMIT),
+        enemies,
+        covers: arenaCovers
+      })
     });
   }
 

@@ -217,6 +217,9 @@ export function interpolateSnapshots(
     ...(next.covers !== undefined ? { covers: next.covers } : {}),
     ...(next.arenaId !== undefined ? { arenaId: next.arenaId } : {}),
     ...(next.pickups !== undefined ? { pickups: next.pickups } : {}),
-    ...(next.boss !== undefined ? { boss: next.boss } : {})
+    ...(next.boss !== undefined ? { boss: next.boss } : {}),
+    ...(next.crosshairTarget !== undefined
+      ? { crosshairTarget: next.crosshairTarget }
+      : {})
   });
 }

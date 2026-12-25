@@ -1,0 +1,273 @@
+{
+  "assetId": "weapon_assault_rifle",
+  "round": 2,
+  "stage": "asset",
+  "reviewedCommit": "8285b7c53da35b564bbd3157822e4962603cd219",
+  "date": "2026-12-25",
+  "art": {
+    "category": "weapon",
+    "priority": "key",
+    "sizeMeters": [
+      0.311,
+      0.322,
+      0.838
+    ],
+    "pivot": "custom",
+    "collider": "none",
+    "clips": [
+      "Fire",
+      "Reload"
+    ],
+    "events": [
+      {
+        "clip": "Fire",
+        "event": "muzzle_flash",
+        "seconds": 0.033
+      },
+      {
+        "clip": "Fire",
+        "event": "shell_eject",
+        "seconds": 0.067
+      },
+      {
+        "clip": "Reload",
+        "event": "mag_out",
+        "seconds": 0.433
+      },
+      {
+        "clip": "Reload",
+        "event": "mag_in",
+        "seconds": 1.267
+      },
+      {
+        "clip": "Reload",
+        "event": "bolt_release",
+        "seconds": 1.533
+      }
+    ],
+    "candidates": [
+      {
+        "source": "assets/raw/art/weapon_assault_rifle/candidate_b_cqb_compact.glb",
+        "verdict": "selected",
+        "reason": "Owner Chin Hou selected Candidate B (khaki/FDE two-tone suppressed CQB) on 2026-12-25 for strongest silhouette and two-tone material contrast."
+      },
+      {
+        "source": "assets/raw/art/weapon_assault_rifle/candidate_a_carbine.glb",
+        "verdict": "rejected",
+        "reason": "Gunmetal standard carbine had lower visual contrast and flatter stock silhouette compared to Candidate B."
+      },
+      {
+        "source": "assets/raw/art/weapon_assault_rifle/candidate_c_heavy_marksman.glb",
+        "verdict": "rejected",
+        "reason": "Olive heavy rifle was longer and closer to the 6,000-triangle budget before adding first-person tactical arms."
+      }
+    ]
+  },
+  "files": [
+    {
+      "path": "assets/models/weapons/weapon_assault_rifle.glb",
+      "sha256": "734379e159bc33bf1703a527cc15b8b38145742feea47261e40d575376d5be29"
+    }
+  ],
+  "firstImpression": "卡其雙色消音 CQB 槍體維持清楚俐落；雙前臂已較 r01 脫離完全光滑的等粗圓筒，出現由腕向肘的漸縮、柔和的立體布面起伏與內收肘端，左腕手錶錶圈與錶面清楚可辨。",
+  "views": [
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/color_front.png",
+      "type": "render",
+      "observation": "正面由槍口看入：消音器端面與紅點瞄具清楚，雙手套包覆握把位置穩定，左腕手錶錶圈與錶面於正面可辨，左右袖管輪廓有柔和起伏且無尖刺。"
+    },
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/color_side_pos_x.png",
+      "type": "render",
+      "observation": "左側視角：步槍消音器、M-LOK 護木、瞄具與折疊托比例完整；雙袖管可見由腕向肘的漸縮與柔和布面起伏，肘端改為帶內收凹痕的封閉收口，左腕戰術手錶錶殼、錶面與錶帶清楚貼合。"
+    },
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/color_side_neg_x.png",
+      "type": "render",
+      "observation": "右側視角：左手四指緊貼斜前握把，右手自然握持手槍握把與扳機區，右前臂袖管可見漸縮與柔和起伏，未見尖刺或平截口。"
+    },
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/color_back.png",
+      "type": "render",
+      "observation": "第一人稱背面視角：左右軍綠袖管呈現消光布料與腕向肘漸縮，肘端改為內收封閉而非鼓脹圓頂，較 r01 光滑圓筒明顯收斂；肘端收口有一道橫向凹痕，進引擎後需確認實際廣角視錐裁切。"
+    },
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/color_three_quarter.png",
+      "type": "render",
+      "observation": "3/4 視角：卡其雙色槍身、消音器分段、頂部導軌與瞄具細節清晰；左腕手錶可見錶圈、深色錶面、刻度指針與錶帶；袖管消光細紋與柔和立體起伏協調。"
+    },
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/color_back_three_quarter.png",
+      "type": "render",
+      "observation": "背面 3/4 視角：槍托、機匣背面、雙手握姿與右前臂漸縮起伏完整，無缺面或破面。"
+    },
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/clay_three_quarter.png",
+      "type": "render",
+      "observation": "獨立灰模 3/4：對照 r01 光滑膠囊，r02 雙前臂已具漸縮輪廓與柔和布面起伏，左腕手錶的錶圈、凹陷錶面與錶耳幾何分件清楚可辨。"
+    },
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/clay_back_three_quarter.png",
+      "type": "render",
+      "observation": "獨立灰模背面 3/4：右前臂可見柔和斜向起伏與內收肘端，確認為真實網格變化而非純貼圖效果。"
+    },
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/silhouette128_side_pos_x.png",
+      "type": "render",
+      "observation": "128px 側面剪影：消音步槍、瞄具、折疊托、彈匣與雙手持握方向一眼可辨。"
+    },
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/anim_Fire_event_muzzle_flash_0_033s.png",
+      "type": "animation",
+      "observation": "獨立渲染 Fire muzzle_flash (0.033s)：雙手穩定握持斜前握把與手槍握把，未見脫手或穿模。"
+    },
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/anim_Fire_event_shell_eject_0_067s.png",
+      "type": "animation",
+      "observation": "獨立渲染 Fire shell_eject (0.067s)：雙手維持握持，後座姿態穩定，無明顯穿模。"
+    },
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/anim_Reload_event_mag_out_0_433s.png",
+      "type": "animation",
+      "observation": "獨立渲染 Reload mag_out (0.433s)：左手握住已退出彈匣井的彈匣，接觸成立，右手穩定持槍。"
+    },
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/anim_Reload_04_0_857s.png",
+      "type": "animation",
+      "observation": "獨立渲染 Reload 0.857s：左手將彈匣帶離槍下，手部與彈匣緊密相連無分離。"
+    },
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/anim_Reload_05_1_143s.png",
+      "type": "animation",
+      "observation": "獨立渲染 Reload 1.143s：左手正把彈匣向上推入彈匣井，彈匣上半已對準入井。"
+    },
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/anim_Reload_event_mag_in_1_267s.png",
+      "type": "animation",
+      "observation": "獨立渲染 Reload mag_in (1.267s)：彈匣已完全坐入彈匣井內，左手穩推彈匣下段與底板，接觸明確且無穿模。"
+    },
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/anim_Reload_06_1_429s.png",
+      "type": "animation",
+      "observation": "獨立渲染 Reload 1.429s：彈匣維持完全就位，左手離開彈匣底部向上移向機匣。"
+    },
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/anim_Reload_event_bolt_release_1_533s.png",
+      "type": "animation",
+      "observation": "獨立渲染 Reload bolt_release (1.533s)：彈匣穩固留在彈匣井內，左手抵達機匣側操作區。"
+    },
+    {
+      "path": "assets/raw/art-critique/weapon_assault_rifle/r02/anim_Reload_07_1_714s.png",
+      "type": "animation",
+      "observation": "獨立渲染 Reload 1.714s：左手已回到斜前握把準備復位，雙手握姿自然。"
+    }
+  ],
+  "checks": {
+    "silhouette": {
+      "result": "PASS",
+      "note": "128px 側面剪影與四視角均清楚呈現消音 CQB 步槍、瞄具、折疊托與雙手持握方向，手臂輪廓帶漸縮與柔和起伏。",
+      "evidence": [
+        "assets/raw/art-critique/weapon_assault_rifle/r02/color_side_pos_x.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/color_three_quarter.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/silhouette128_side_pos_x.png"
+      ]
+    },
+    "proportion": {
+      "result": "PASS",
+      "note": "尺寸約 0.311 × 0.322 × 0.838 m。雙手與前臂比例和槍身、斜前握把、手槍握把匹配，兩側視角均見手指穩妥包覆握把。",
+      "evidence": [
+        "assets/raw/art-critique/weapon_assault_rifle/r02/color_side_pos_x.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/color_side_neg_x.png"
+      ]
+    },
+    "structure": {
+      "result": "PASS",
+      "note": "r01-1 已修正至可進引擎水準（在 6,000 面預算內已用 5,988 面）。對照 r01 光滑等粗圓筒，獨立灰模與四視角顯示雙前臂已有腕向肘漸縮與柔和立體起伏，肘端為內收封閉、無尖刺與平截口；肘端收口凹痕與袖褶在實際遊戲光影與廣角 FOV 下表現將於 final 階段確認。",
+      "evidence": [
+        "assets/raw/art-critique/weapon_assault_rifle/r02/color_side_pos_x.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/color_back.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/clay_three_quarter.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/clay_back_three_quarter.png"
+      ]
+    },
+    "material": {
+      "result": "PASS",
+      "note": "卡其雙色槍身與炭黑金屬配件區分明確；軍綠袖管為細緻消光布料，腕口束帶與手套保持消光非金屬質感，無異常高光或棋盤紋。",
+      "evidence": [
+        "assets/raw/art-critique/weapon_assault_rifle/r02/color_side_pos_x.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/color_three_quarter.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/color_back.png"
+      ]
+    },
+    "detail": {
+      "result": "PASS",
+      "note": "槍身消音器分段、導軌、M-LOK、瞄具與折疊托細節維持清楚；r01-3 左腕錶已修正，灰模與彩圖皆可辨識錶圈、凹陷錶面、刻度指針與錶帶連接。",
+      "evidence": [
+        "assets/raw/art-critique/weapon_assault_rifle/r02/color_front.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/color_three_quarter.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/clay_three_quarter.png"
+      ]
+    },
+    "style": {
+      "result": "PASS",
+      "note": "卡其、橄欖綠、炭黑配色與戰術袖管、手錶細節符合現代寫實軍事 FPS 北極星方向（Three.js 版 Call of Duty）。",
+      "evidence": [
+        "assets/raw/art-critique/weapon_assault_rifle/r02/color_side_pos_x.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/color_three_quarter.png"
+      ]
+    },
+    "back_side": {
+      "result": "PASS",
+      "note": "第一人稱背面、背面 3/4 與左右側面均完整封閉，無破面、缺面或外露尖刺。",
+      "evidence": [
+        "assets/raw/art-critique/weapon_assault_rifle/r02/color_back.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/color_back_three_quarter.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/color_side_neg_x.png"
+      ]
+    },
+    "animation": {
+      "result": "PASS",
+      "note": "r01-2 已修正。獨立渲染確認 Reload mag_in (1.267s) 時彈匣已完全坐入彈匣井，左手穩推彈匣下段無穿模；1.143s 為推入過程、1.429s 與 1.533s 彈匣持續穩固就位；mag_out 與 Fire 事件格亦無脫手。正常速度流暢度待 final 階段附錄影再確認。",
+      "evidence": [
+        "assets/raw/art-critique/weapon_assault_rifle/r02/anim_Fire_event_muzzle_flash_0_033s.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/anim_Reload_event_mag_out_0_433s.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/anim_Reload_05_1_143s.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/anim_Reload_event_mag_in_1_267s.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/anim_Reload_06_1_429s.png",
+        "assets/raw/art-critique/weapon_assault_rifle/r02/anim_Reload_event_bolt_release_1_533s.png"
+      ]
+    },
+    "in_game": {
+      "result": "NA",
+      "note": "本輪為進引擎前 asset 階段，尚未整合進遊戲引擎畫面，in_game 將於 final 階段審查。",
+      "evidence": []
+    },
+    "performance": {
+      "result": "PASS",
+      "note": "check-art.mjs 通過 ART_TECH_OK（0 errors，僅 1 warning：EXT_texture_webp）。5,988 三角面（≤ 6,000）、560,968 bytes（547.8 KB ≤ 600 KB）、3 材質／3 drawCalls、6×512 WebP、9 骨骼，全數符合預算。",
+      "evidence": [
+        "assets/raw/art-critique/weapon_assault_rifle/r02/color_three_quarter.png"
+      ]
+    }
+  },
+  "previousFindings": [
+    {
+      "id": "r01-1",
+      "problem": "雙前臂是平滑、近乎等粗的橄欖綠圓筒，肘端收成鼓起圓頂，沒有前臂粗細變化、袖褶或解剖結構。第一人稱背面兩條圓筒佔畫面下方很大面積，玩家正常遊玩時會看成充氣圓筒，而不是寫實戰術袖管。袖口尖刺與平截口已不見，但圓筒外形仍在。",
+      "acceptance": "正、側、背、3/4 與灰模中，雙前臂不再是平滑等粗圓筒或鼓脹膠囊；肘端封閉且無尖刺、無平截口；第一人稱背面能讀成戰術袖管。",
+      "status": "FIXED",
+      "note": "已修正至可進引擎水準：對照 r01 灰模，r02 獨立灰模（clay_three_quarter.png、clay_back_three_quarter.png）與四視角已出現腕向肘漸縮與柔和立體布面起伏，肘端改為內收封閉、無尖刺與平截口，不再是光滑等粗膠囊；實際遊戲光影與廣角 FOV 下肘端裁切待 final 階段確認。"
+    },
+    {
+      "id": "r01-2",
+      "problem": "mag_in 標在 1.267s，但該時刻左手仍把彈匣握在彈匣井下方，彈匣沒有入井。1.429s 彈匣仍未完全就位，約到 1.533s bolt_release 才看到彈匣在井內。若入匣音效或回饋綁在 mag_in，玩家會在彈匣尚未插入時收到入匣提示。",
+      "acceptance": "在 mag_in 事件秒數的側面與 3/4 取樣中，彈匣已進入彈匣井，左手與彈匣接觸且無穿模；並附該秒數前後的取樣證明。",
+      "status": "FIXED",
+      "note": "已修正：獨立渲染 anim_Reload_event_mag_in_1_267s.png（及前後 1.143s、1.429s、1.533s）確認於 1.267s 彈匣已完全坐入彈匣井，左手穩推彈匣下段且無穿模。"
+    }
+  ],
+  "findings": [],
+  "strengths": "候選 B 消音 CQB 步槍硬表面分件與卡其雙色材質維持高完成度；左腕戰術手錶錶圈、錶面與錶帶清楚可辨；雙前臂已具漸縮、柔和立體起伏與封閉內收肘端；Reload 各事件點（mag_out / mag_in / bolt_release）與實際畫面對齊準確，同時維持 3 drawCalls 與面數／體積預算內。",
+  "uncertain": "目前僅檢視靜態事件取樣格，尚未有正常速度 Fire／Reload 錄影可驗證動作節奏與循環過渡；亦尚未在 Three.js 實際遊戲第一人稱廣角 FOV 鏡頭與引擎光照下確認袖管褶皺讀感與肘端收口是否完全落於視錐外，兩項須於 final 階段附遊戲截圖與錄影確認。",
+  "verdict": "PASS"
+}

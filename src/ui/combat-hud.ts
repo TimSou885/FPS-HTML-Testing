@@ -6,6 +6,8 @@ import type {
 } from '../contracts/game';
 import type { EventBus } from '../contracts/runtime/event-bus';
 import { detectLocale, t, type Locale } from './i18n';
+import { isOneHandMode, resolveControlSettings, CONTROL_SETTINGS_STORAGE_KEY, type ControlSettings } from '../contracts/control-settings';
+import { tS008 } from './control-settings-panel';
 import { createBossHud } from './boss-hud';
 import { TOP_STACK_CSS } from './top-stack';
 import { createWaveHud } from './wave-hud';
@@ -27,6 +29,8 @@ export interface CombatHudOptions {
   bossBannerMs?: number;
   /** 補給拾取回饋提示自動隱藏時間（ms），預設 2000（S-007）。 */
   pickupToastMs?: number;
+  /** S-008：初始操作設定；未提供時讀取 controls 鍵。 */
+  controlSettings?: ControlSettings;
 }
 
 export interface CombatHud {
@@ -37,6 +41,8 @@ export interface CombatHud {
   /** 切換語系並立即更新可見文字。 */
   setLocale(locale: Locale): void;
   getLocale(): Locale;
+  /** S-008：同步操作設定，更新 hud.auto_fire 提示。 */
+  setControlSettings?(settings: ControlSettings): void;
   /** 清除所有 DOM、樣式、計時器與事件訂閱。 */
   dispose(): void;
 }
@@ -255,6 +261,59 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
   topStackStyle.textContent = TOP_STACK_CSS;
   topStack.appendChild(topStackStyle);
   root.appendChild(topStack);
+
+  // S-008 自動開火狀態提示：放入頂部共用堆疊，隨內容流動，不與其他 HUD 重疊。
+  const autoFireEl = doc.createElement('div');
+  autoFireEl.dataset.hudAutoFire = 'true';
+  autoFireEl.setAttribute('role', 'status');
+  autoFireEl.setAttribute('aria-live', 'polite');
+  Object.assign(autoFireEl.style, {
+    display: 'none',
+    padding: '2px 10px',
+    borderRadius: '999px',
+    border: '1.5px dashed rgba(255,255,255,0.85)',
+    background: 'rgba(15,23,42,0.82)',
+    color: '#FFFFFF',
+    fontSize: '0.78rem',
+    fontWeight: '700',
+    lineHeight: '1.3',
+    whiteSpace: 'nowrap',
+    pointerEvents: 'none'
+  });
+  topStack.appendChild(autoFireEl);
+
+  const readControls = (): ControlSettings => {
+    try {
+      if (typeof window === 'undefined' || !window.localStorage) return resolveControlSettings(null);
+      return resolveControlSettings(window.localStorage.getItem(CONTROL_SETTINGS_STORAGE_KEY));
+    } catch {
+      return resolveControlSettings(null);
+    }
+  };
+  let controlSettings: ControlSettings = options.controlSettings
+    ? resolveControlSettings(options.controlSettings)
+    : readControls();
+  let lastPhase: GameSnapshot['phase'] | null = null;
+
+  function renderAutoFire(): void {
+    const visible =
+      isOneHandMode(controlSettings.mode) &&
+      controlSettings.autoFireEnabled &&
+      lastPhase === 'playing';
+    if (!visible) {
+      autoFireEl.style.display = 'none';
+      autoFireEl.textContent = '';
+      return;
+    }
+    autoFireEl.textContent = '◎ ' + tS008(locale, 'hud.auto_fire');
+    autoFireEl.style.display = 'block';
+  }
+
+  function setControlSettings(next: ControlSettings): void {
+    if (disposed) return;
+    controlSettings = resolveControlSettings(next);
+    renderAutoFire();
+  }
 
   // S-006 波次狀態列與事件提示：隨戰鬥 HUD 一起掛載與清理，main.ts 不需另外組裝。
   const waveHud = createWaveHud({
@@ -541,6 +600,8 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
       renderSnapshot(snapshot);
       waveHud.update(snapshot);
       bossHud.update(snapshot);
+      lastPhase = snapshot.phase;
+      renderAutoFire();
     },
     notifyEvent,
     setLocale(next: Locale): void {
@@ -549,10 +610,12 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
       if (lastSnapshot) renderSnapshot(lastSnapshot);
       waveHud.setLocale(next);
       bossHud.setLocale(next);
+      renderAutoFire();
     },
     getLocale(): Locale {
       return locale;
     },
+    setControlSettings,
     dispose(): void {
       if (disposed) return;
       disposed = true;

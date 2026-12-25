@@ -4,7 +4,13 @@ import {
   type SaveStore
 } from '../contracts/save';
 import type { SaveRunState, SaveV1 } from '../contracts/schemas';
+import type { ControlSettings } from '../contracts/control-settings';
 import { detectLocale, t, type Locale } from './i18n';
+import {
+  CONTROL_SETTINGS_PANEL_CSS,
+  createControlSettingsPanel,
+  type ControlSettingsPanel
+} from './control-settings-panel';
 
 export interface GameMenuFeedback {
   kind: 'success' | 'error';
@@ -34,6 +40,8 @@ export interface GameMenuOptions {
   feedbackDurationMs?: number;
   /** 時間來源（測試可注入），預設 () => new Date()。 */
   now?: () => Date;
+  /** S-008：操作設定變更時呼叫（已寫入 controls 鍵）。main.ts 可轉交 input 與 HUD。 */
+  onControlSettingsChange?: (settings: ControlSettings) => void;
 }
 
 export interface GameMenu {
@@ -42,6 +50,8 @@ export interface GameMenu {
   /** 切換語系並立即更新可見文字。 */
   setLocale(locale: Locale): void;
   getLocale(): Locale;
+  /** S-008：目前操作設定面板的設定。 */
+  getControlSettings?(): ControlSettings;
   /** 清除所有 DOM、樣式、事件監聽與計時器。 */
   dispose(): void;
 }
@@ -63,9 +73,9 @@ function buildMenuCss(): string {
     '[data-ui="game-menu"] button[data-danger="true"]{background:#b91c1c;border-color:rgba(255,255,255,0.75);}',
     '[data-ui="game-menu"] button[data-danger="true"]:hover:not(:disabled){background:#dc2626;}',
     '[data-menu-pause-btn="true"]{position:fixed;top:calc(58px + env(safe-area-inset-top,0px));right:calc(12px + env(safe-area-inset-right,0px));pointer-events:auto;display:none;min-width:48px;min-height:48px;padding:8px 14px;background:rgba(15,23,42,0.82);border:1px solid rgba(255,255,255,0.45);z-index:16;}',
-    '[data-menu-backdrop="true"]{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:calc(20px + env(safe-area-inset-top,0px)) calc(16px + env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) calc(16px + env(safe-area-inset-left,0px));pointer-events:auto;background:rgba(15,23,42,0.86);overflow-y:auto;}',
+    '[data-menu-backdrop="true"]{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:calc(20px + env(safe-area-inset-top,0px)) calc(16px + env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) calc(16px + env(safe-area-inset-left,0px));pointer-events:auto;background:rgba(15,23,42,0.86);overflow-y:auto;align-items:safe center;}',
     '[data-menu-backdrop="true"][data-menu-screen="title"]{background:rgba(15,23,42,0.94);}',
-    '[data-menu-card="true"]{width:min(92vw,380px);display:flex;flex-direction:column;gap:12px;padding:24px 20px;border-radius:16px;background:rgba(15,23,42,0.96);border:1px solid rgba(255,255,255,0.28);box-shadow:0 18px 40px rgba(0,0,0,0.5);text-align:center;}',
+    '[data-menu-card="true"]{width:min(92vw,380px);display:flex;flex-direction:column;gap:12px;padding:24px 20px;border-radius:16px;background:rgba(15,23,42,0.96);border:1px solid rgba(255,255,255,0.28);box-shadow:0 18px 40px rgba(0,0,0,0.5);text-align:center;box-sizing:border-box;max-height:calc(100vh - 32px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));max-height:calc(100dvh - 32px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;}',
     '[data-menu-heading="true"]{margin:0 0 6px;font-size:clamp(1.35rem,5vw,1.75rem);font-weight:700;line-height:1.25;word-break:break-word;}',
     '[data-menu-hint="true"]{margin:0;font-size:clamp(0.85rem,2.4vw,0.95rem);color:#cbd5e1;line-height:1.4;word-break:break-word;}',
     '[data-menu-screen="game-over"]{position:fixed;left:50%;top:calc(50% + 76px);transform:translateX(-50%);display:none;flex-direction:column;align-items:center;gap:10px;width:min(90vw,360px);pointer-events:auto;}',
@@ -76,7 +86,8 @@ function buildMenuCss(): string {
     '[data-menu-overwrite="true"]{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:calc(20px + env(safe-area-inset-top,0px)) calc(16px + env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) calc(16px + env(safe-area-inset-left,0px));background:rgba(2,6,23,0.82);pointer-events:auto;z-index:18;}',
     '[data-menu-overwrite-actions="true"]{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;margin-top:6px;}',
     '[data-menu-overwrite-actions="true"] button{flex:1 1 130px;}',
-    '@media (prefers-reduced-motion:reduce){[data-ui="game-menu"] button{transition:none;}[data-ui="game-menu"] button:active:not(:disabled){transform:none;}}'
+    '@media (prefers-reduced-motion:reduce){[data-ui="game-menu"] button{transition:none;}[data-ui="game-menu"] button:active:not(:disabled){transform:none;}}',
+    CONTROL_SETTINGS_PANEL_CSS
   ].join('');
 }
 
@@ -178,6 +189,13 @@ export function createGameMenu(options: GameMenuOptions): GameMenu {
   pauseCard.appendChild(saveBtn);
   pauseCard.appendChild(pauseLoadBtn);
   pauseCard.appendChild(pauseRestartBtn);
+  // S-008 操作設定：模式、自動開火與觸控靈敏度，變更立即持久化並廣播。
+  const controlsPanel: ControlSettingsPanel = createControlSettingsPanel({
+    doc,
+    locale,
+    onChange: (settings) => options.onControlSettingsChange?.(settings)
+  });
+  pauseCard.appendChild(controlsPanel.element);
   pauseBackdrop.appendChild(pauseCard);
   cleanups.push(stopPointerPropagation(pauseBackdrop));
   root.appendChild(pauseBackdrop);
@@ -321,6 +339,7 @@ export function createGameMenu(options: GameMenuOptions): GameMenu {
 
     syncSaveAvailability();
     renderFeedback();
+    controlsPanel.setLocale(locale);
   }
 
   function renderPhase(): void {
@@ -493,6 +512,9 @@ export function createGameMenu(options: GameMenuOptions): GameMenu {
     getLocale(): Locale {
       return locale;
     },
+    getControlSettings(): ControlSettings {
+      return controlsPanel.getSettings();
+    },
     dispose(): void {
       if (disposed) return;
       disposed = true;
@@ -502,6 +524,7 @@ export function createGameMenu(options: GameMenuOptions): GameMenu {
       for (const cleanup of cleanups.splice(0)) {
         cleanup();
       }
+      controlsPanel.dispose();
       root.remove();
       lastSnapshot = null;
     }

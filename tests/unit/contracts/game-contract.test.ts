@@ -5,7 +5,10 @@ import type {
   GameEvents,
   GameOutcome,
   GameSession,
-  GameSnapshot
+  GameSnapshot,
+  PlayerWeaponSnapshot,
+  FireTrigger,
+  HitZone
 } from '../../../src/contracts/game';
 import {
   EnemySchema,
@@ -44,6 +47,11 @@ describe('S-001 contract', () => {
         pitch: number;
         hp: number;
         maxHp: number;
+        vz?: number;
+        eyeHeight?: number;
+        grounded?: boolean;
+        sprinting?: boolean;
+        weapon?: PlayerWeaponSnapshot;
       }>
     >();
   });
@@ -55,6 +63,7 @@ describe('S-002 contract', () => {
     expect(fire).toEqual({ type: 'player.fire' });
     expectTypeOf<Extract<GameCommand, { type: 'player.fire' }>>().toEqualTypeOf<{
       type: 'player.fire';
+      trigger?: FireTrigger;
     }>();
   });
 
@@ -74,6 +83,9 @@ describe('S-002 contract', () => {
     expectTypeOf<GameEvents['player.fired']>().toEqualTypeOf<{
       hit: boolean;
       instanceId?: string;
+      weaponId?: string;
+      headshot?: boolean;
+      hitZone?: HitZone;
     }>();
     expectTypeOf<GameEvents['enemy.damaged']>().toEqualTypeOf<{
       instanceId: string;
@@ -81,6 +93,12 @@ describe('S-002 contract', () => {
       damage: number;
       hp: number;
       maxHp: number;
+      headshot?: boolean;
+      hitZone?: HitZone;
+      critical?: boolean;
+      weaponId?: string;
+      scoreAwarded?: number;
+      combo?: number;
     }>();
     expectTypeOf<GameEvents['player.damaged']>().toEqualTypeOf<{
       damage: number;

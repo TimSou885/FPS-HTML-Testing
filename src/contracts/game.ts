@@ -29,6 +29,41 @@ export type {
   WavesConfig
 } from './schemas';
 
+export type {
+  AutoFireConfig,
+  AutoFireState,
+  AutoFireStatus,
+  AutoFireStepInput,
+  AutoFireStepResult,
+  ControlMode,
+  ControlSettings,
+  CrosshairTargetSnapshot,
+  S008LocaleKey
+} from './control-settings';
+export {
+  CONTROL_MODES,
+  CONTROL_SETTINGS_STORAGE_KEY,
+  CONTROL_SETTINGS_VERSION,
+  CONTROL_SENSITIVITY_MAX,
+  CONTROL_SENSITIVITY_MIN,
+  DEFAULT_AUTO_FIRE_CONFIG,
+  DEFAULT_AUTO_FIRE_ENABLED,
+  DEFAULT_CONTROL_MODE,
+  DEFAULT_CONTROL_SENSITIVITY,
+  DEFAULT_CONTROL_SETTINGS,
+  EMPTY_CROSSHAIR_TARGET,
+  INITIAL_AUTO_FIRE_STATE,
+  S008_LOCALE_KEYS,
+  S008_LOCALE_LABELS,
+  clampControlSensitivity,
+  isControlMode,
+  isOneHandMode,
+  resolveControlSettings,
+  serializeControlSettings,
+  stepAutoFire
+} from './control-settings';
+import type { CrosshairTargetSnapshot } from './control-settings';
+
 export type GameCommand =
   | { type: 'game.start'; seed: number }
   | { type: 'game.pause' }
@@ -344,6 +379,12 @@ export interface GameSnapshot {
    * 同時有多個 Boss 時，取 instanceId 字典序最小者。
    */
   readonly boss?: BossSnapshot | null;
+  /**
+   * 可選：準星目標唯讀狀態（S-008，ADR-007）。
+   * 未提供或 `null` 表示核心尚未提供此查詢，輸入層須視為沒有目標，不得自動開火。
+   * 純由模擬狀態推導，不修改狀態、不消耗亂數。
+   */
+  readonly crosshairTarget?: CrosshairTargetSnapshot | null;
 }
 
 export interface GameEvents {

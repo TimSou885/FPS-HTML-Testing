@@ -59,7 +59,7 @@ Core → Event → Audio / UI / Effects
 
 ## 存檔與 Migration
 
-- 存檔契約唯一來源為 `src/contracts/schemas/index.ts`（`SaveV1Schema`，相容式可選 `run?: SaveRunStateSchema`）與 `src/contracts/save.ts`（`SaveStore`、`parseSaveJson`、`serializeSave`）。
+- 存檔契約唯一來源為 `src/contracts/schemas/index.ts`（`SaveV1Schema`，相容式可選 `run?: SaveRunStateSchema`；S-004 再以可選欄位擴充 `SaveRunStateSchema`，見 ADR-004）與 `src/contracts/save.ts`（`SaveStore`、`parseSaveJson`、`serializeSave`）。
 - 任何存檔結構破壞性變更屬 L3 風險，必須先提交向後相容之 Migration 函式與 `tests/fixtures/saves/` 舊檔回歸測試。
 - 雲端存檔與後端連線目前停用（8 隻編制不含 Backend）。
 
@@ -88,3 +88,4 @@ Core → Event → Audio / UI / Effects
 - [ADR-001：採用 Phaser 4](./adr/ADR-001-engine.md)（Status: Accepted，Owner 於 2026-12-25 核准）
 - [ADR-002：改用 Three.js 0.188.0（真 3D 第一人稱）](./adr/ADR-002-engine-threejs.md)（Status: Accepted，Owner 於 2026-12-25 批准；取代 ADR-001）
 - [ADR-003：本機存檔採相容式擴充 `SaveV1Schema` 與損壞存檔保護契約](./adr/ADR-003-local-save-v1.md)（Status: Accepted，S-003 L3）
+- [ADR-004：S-004 寫實軍事 FPS 契約（雙武器、衝刺跳躍、爆頭連擊與 SaveV1 相容擴充）](./adr/ADR-004-s004-tactical-fps-contracts.md)（Status: Proposed，S-004 L3）

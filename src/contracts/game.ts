@@ -23,7 +23,15 @@ export type GameCommand =
    * - 超出範圍的值由核心截斷至 [-1, 1]；非有限數值（NaN、Infinity）以 `REJECTED` 拒絕。
    * - 只在 `playing` 階段生效，其他階段回傳 `INVALID_STATE`。
    */
-  | { type: 'player.move'; x: number; y: number }
+  /**
+   * S-004 相容式新增（可選）：
+   * - `sprint`：衝刺意圖（持續狀態）。`true` 表示要求衝刺，`false` 表示停止衝刺；
+   *   省略時維持上一次的衝刺意圖（既有只帶 `x`/`y` 的指令不會意外取消衝刺）。
+   * - `jump`：跳躍請求（邊緣觸發）。`true` 表示本指令請求跳一次；省略或 `false` 表示不請求。
+   *   只有在 `grounded` 時才會起跳，其餘情況核心忽略。
+   * - 非布林值以 `REJECTED` 拒絕。
+   */
+  | { type: 'player.move'; x: number; y: number; sprint?: boolean; jump?: boolean }
   /**
    * 視角轉向增量，單位弧度（S-001）。
    * - `yaw`：水平轉向增量；正值向左轉（逆時針），負值向右轉。
@@ -37,7 +45,28 @@ export type GameCommand =
    * - 只在 `playing` 階段生效，其他階段回傳 `INVALID_STATE`。
    * - 開火冷卻中回傳 `REJECTED`。合法開火（無論是否命中）回傳 `{ ok: true }`。
    */
-  | { type: 'player.fire' }
+  /**
+   * S-004 相容式新增（可選）：
+   * - `trigger`：`'press'`（預設，等同省略）表示按下扳機一次；`'hold'` 表示扳機持續按住；
+   *   `'release'` 表示放開扳機。
+   * - 單發（`semi`）武器只在 `'press'` 時射擊；連發（`auto`）武器在 `'press'` 射擊第一發，
+   *   並在收到 `'hold'` 期間依射速持續射擊，直到 `'release'`、換彈、切槍或離開 `playing`。
+   * - 既有不帶 `trigger` 的 `player.fire` 行為不變。未知的 `trigger` 值以 `REJECTED` 拒絕。
+   */
+  | { type: 'player.fire'; trigger?: FireTrigger }
+  /**
+   * 切換武器（S-004）。
+   * - `weaponId`：目標武器 ID，對應 `data/configs/weapons.json` 的 `weapons[].id`。
+   * - 未知 `weaponId` 回傳 `NOT_FOUND`；已是目前武器時回傳 `{ ok: true }` 且不改變狀態。
+   * - 只在 `playing` 階段生效，其他階段回傳 `INVALID_STATE`。換彈中切槍會取消換彈。
+   */
+  | { type: 'player.switchWeapon'; weaponId: string }
+  /**
+   * 手動換彈（S-004），無參數。
+   * - 彈匣已滿、備彈為 0 或已在換彈中時回傳 `REJECTED`。
+   * - 只在 `playing` 階段生效，其他階段回傳 `INVALID_STATE`。
+   */
+  | { type: 'player.reload' }
   | { type: 'inventory.use'; itemId: string };
 
 export type CommandResult =
@@ -48,6 +77,57 @@ export type CommandResult =
     };
 
 export type GameOutcome = 'won' | 'lost';
+
+/** 武器射擊模式（S-004）：單發或連發。 */
+export type WeaponFireMode = 'semi' | 'auto';
+
+/** 扳機狀態（S-004），用於 `player.fire`。 */
+export type FireTrigger = 'press' | 'hold' | 'release';
+
+/** 命中部位（S-004）。 */
+export type HitZone = 'body' | 'head';
+
+/** 準星命中標記種類（S-004）。 */
+export type HitmarkerKind = 'hit' | 'headshot' | 'kill';
+
+/** 單一武器欄位的彈藥摘要（S-004），供 HUD 顯示武器欄。 */
+export interface WeaponSlotSnapshot {
+  readonly weaponId: string;
+  /** 武器欄位編號（1 起算，對應鍵盤 1/2）。 */
+  readonly slot: number;
+  readonly ammoInMag: number;
+  readonly magazineSize: number;
+  readonly reserveAmmo: number;
+}
+
+/** 目前武器狀態（S-004），HUD 與 3D 表現層只讀此結構，不接觸核心內部。 */
+export interface PlayerWeaponSnapshot {
+  readonly weaponId: string;
+  readonly fireMode: WeaponFireMode;
+  readonly ammoInMag: number;
+  readonly magazineSize: number;
+  readonly reserveAmmo: number;
+  readonly reloading: boolean;
+  /** 換彈進度，範圍 [0, 1]；未換彈時為 0。 */
+  readonly reloadProgress: number;
+  /** 目前準星擴散（弧度，≥ 0）。 */
+  readonly spread: number;
+  /** 目前後座力造成的視角上抬偏移（弧度）。 */
+  readonly recoilPitch: number;
+  /** 目前後座力造成的視角水平偏移（弧度）。 */
+  readonly recoilYaw: number;
+  /** 全部武器欄位摘要（依 `slot` 排序）。 */
+  readonly loadout: ReadonlyArray<WeaponSlotSnapshot>;
+}
+
+/** 準星命中標記（S-004）。 */
+export interface HitmarkerSnapshot {
+  readonly kind: HitmarkerKind;
+  /** 標記剩餘顯示時間（毫秒，≥ 0）。 */
+  readonly remainingMs: number;
+  /** 每次新命中遞增的序號，表現層可用來重新觸發動畫。 */
+  readonly seq: number;
+}
 
 export interface EnemySnapshot {
   /** 場上敵人實體唯一識別碼。 */
@@ -64,6 +144,10 @@ export interface EnemySnapshot {
   readonly radius: number;
   readonly hp: number;
   readonly maxHp: number;
+  /** 可選：頭部命中區中心相對敵人底部的高度（核心 z 軸，世界單位，S-004）。 */
+  readonly headHeight?: number;
+  /** 可選：最近一次命中的部位（S-004）。 */
+  readonly lastHitZone?: HitZone;
 }
 
 export interface GameSnapshot {
@@ -82,6 +166,16 @@ export interface GameSnapshot {
     pitch: number;
     hp: number;
     maxHp: number;
+    /** 可選：垂直速度（核心 z 軸，世界單位／秒；向上為正，S-004）。 */
+    vz?: number;
+    /** 可選：眼睛相對腳底的高度（世界單位，S-004）。玩家腳底高度仍為既有 `z`；眼睛的核心高度為 `z + eyeHeight`。 */
+    eyeHeight?: number;
+    /** 可選：是否站在地面（S-004；未提供時視為 `true`）。 */
+    grounded?: boolean;
+    /** 可選：是否正在衝刺（S-004；未提供時視為 `false`）。 */
+    sprinting?: boolean;
+    /** 可選：目前武器狀態（S-004；未提供時表示尚未啟用武器系統）。 */
+    weapon?: PlayerWeaponSnapshot;
   }>;
   readonly inventory: ReadonlyArray<
     Readonly<{ itemId: string; quantity: number }>
@@ -92,6 +186,16 @@ export interface GameSnapshot {
   readonly outcome?: GameOutcome | null;
   /** 距離下次可開火的剩餘冷卻毫秒數（≥ 0，S-002，相容式新增；未提供時視為 0）。 */
   readonly fireCooldownMs?: number;
+  /** 可選：目前得分（≥ 0，S-004；未提供時視為 0）。 */
+  readonly score?: number;
+  /** 可選：目前連擊數（≥ 0，S-004；未提供時視為 0）。 */
+  readonly combo?: number;
+  /** 可選：連擊剩餘有效時間（毫秒，≥ 0，S-004）。 */
+  readonly comboTimerMs?: number;
+  /** 可選：本局最高連擊數（≥ 0，S-004）。 */
+  readonly maxCombo?: number;
+  /** 可選：目前準星命中標記（S-004；`null` 或未提供表示不顯示）。 */
+  readonly hitmarker?: HitmarkerSnapshot | null;
 }
 
 export interface GameEvents {
@@ -101,6 +205,12 @@ export interface GameEvents {
     y: number;
     z?: number;
     instanceId?: string;
+    /** S-004 相容式新增（以下皆可選）。 */
+    headshot?: boolean;
+    hitZone?: HitZone;
+    weaponId?: string;
+    scoreAwarded?: number;
+    combo?: number;
   };
   'enemy.damaged': {
     instanceId: string;
@@ -108,10 +218,21 @@ export interface GameEvents {
     damage: number;
     hp: number;
     maxHp: number;
+    /** S-004 相容式新增（以下皆可選）。`critical` 表示爆頭等暴擊。 */
+    headshot?: boolean;
+    hitZone?: HitZone;
+    critical?: boolean;
+    weaponId?: string;
+    scoreAwarded?: number;
+    combo?: number;
   };
   'player.fired': {
     hit: boolean;
     instanceId?: string;
+    /** S-004 相容式新增（以下皆可選）。 */
+    weaponId?: string;
+    headshot?: boolean;
+    hitZone?: HitZone;
   };
   'player.damaged': {
     damage: number;

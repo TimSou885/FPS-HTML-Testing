@@ -1,0 +1,47 @@
+{
+  "defaultWeaponId": "tactical_pistol",
+  "weapons": [
+    {
+      "id": "tactical_pistol",
+      "nameKey": "weapon.tactical_pistol",
+      "slot": 1,
+      "fireMode": "semi",
+      "damage": 20,
+      "fireRatePerSec": 5,
+      "magazineSize": 12,
+      "startingReserveAmmo": 48,
+      "maxReserveAmmo": 72,
+      "reloadDurationMs": 1300,
+      "recoilPitch": 0.022,
+      "recoilYaw": 0.004,
+      "spreadBase": 0.004,
+      "spreadMax": 0.018,
+      "spreadPerShot": 0.003,
+      "spreadSprintMultiplier": 1.35,
+      "spreadAirborneMultiplier": 1.7,
+      "headshotMultiplier": 2,
+      "range": 40
+    },
+    {
+      "id": "assault_rifle",
+      "nameKey": "weapon.assault_rifle",
+      "slot": 2,
+      "fireMode": "auto",
+      "damage": 12,
+      "fireRatePerSec": 10,
+      "magazineSize": 30,
+      "startingReserveAmmo": 90,
+      "maxReserveAmmo": 120,
+      "reloadDurationMs": 2200,
+      "recoilPitch": 0.028,
+      "recoilYaw": 0.012,
+      "spreadBase": 0.014,
+      "spreadMax": 0.07,
+      "spreadPerShot": 0.006,
+      "spreadSprintMultiplier": 1.6,
+      "spreadAirborneMultiplier": 2.2,
+      "headshotMultiplier": 2.5,
+      "range": 80
+    }
+  ]
+}

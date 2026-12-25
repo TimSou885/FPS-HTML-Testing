@@ -53,6 +53,8 @@ export interface FirstPersonView {
   start(): void;
   stop(): void;
   resize(): void;
+  /** 重開或讀檔後立即重置插值歷史與敵人視覺狀態，避免殘影與跨瞬移插值。 */
+  reset(): void;
   dispose(): void;
 }
 
@@ -193,7 +195,14 @@ export function createFirstPersonView(
   const draw = (frameDeltaMs: number) => {
     if (!renderer || !camera || !placeholder || status === 'context-lost') return;
     const latest = session.snapshot();
-    if (latest !== current && latest.tick !== current.tick) {
+    if (
+      latest.phase !== current.phase ||
+      latest.tick < current.tick ||
+      latest.tick > current.tick + 1
+    ) {
+      previous = null;
+      current = latest;
+    } else if (latest !== current && latest.tick !== current.tick) {
       previous = current;
       current = latest;
     } else {
@@ -298,6 +307,13 @@ export function createFirstPersonView(
       if (status === 'running') setStatus('idle');
     },
     resize,
+    reset() {
+      if (status === 'disposed') return;
+      previous = null;
+      current = session.snapshot();
+      lastTimeMs = null;
+      enemyVisuals?.reset();
+    },
     dispose() {
       if (status === 'disposed') return;
       stopLoop();

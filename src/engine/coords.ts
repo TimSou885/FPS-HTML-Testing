@@ -1,4 +1,8 @@
-import type { EnemySnapshot, GameSnapshot } from '../contracts/game';
+import type {
+  EnemySnapshot,
+  GameSnapshot,
+  PlayerWeaponSnapshot
+} from '../contracts/game';
 
 /**
  * 核心座標 → Three.js 座標（渲染層自行對應，不改核心）。
@@ -13,6 +17,8 @@ export interface Vec3 {
 }
 
 export const EYE_FORWARD_DISTANCE = 1;
+
+const CAMERA_PITCH_LIMIT = Math.PI / 2 - 1e-3;
 
 export function coreToThree(x: number, y: number, z: number): Vec3 {
   return { x, y: z, z: -y };
@@ -29,13 +35,21 @@ export interface CameraPose {
 export function firstPersonCameraPose(
   player: GameSnapshot['player']
 ): CameraPose {
-  const position = coreToThree(player.x, player.y, player.z);
-  const cosPitch = Math.cos(player.pitch);
+  const cameraZ = player.eyeHeight ?? player.z;
+  const position = coreToThree(player.x, player.y, cameraZ);
+  const recoilPitch = player.weapon?.recoilPitch ?? 0;
+  const recoilYaw = player.weapon?.recoilYaw ?? 0;
+  const effectivePitch = Math.max(
+    -CAMERA_PITCH_LIMIT,
+    Math.min(CAMERA_PITCH_LIMIT, player.pitch + recoilPitch)
+  );
+  const effectiveFacing = player.facing + recoilYaw;
+  const cosPitch = Math.cos(effectivePitch);
   // 核心水平方向 (cos f, sin f) → Three.js (cos f, 0, -sin f)。
   const direction: Vec3 = {
-    x: Math.cos(player.facing) * cosPitch,
-    y: Math.sin(player.pitch),
-    z: -Math.sin(player.facing) * cosPitch
+    x: Math.cos(effectiveFacing) * cosPitch,
+    y: Math.sin(effectivePitch),
+    z: -Math.sin(effectiveFacing) * cosPitch
   };
   return {
     position,
@@ -87,10 +101,43 @@ function interpolateEnemies(
         z: lerp(prevEnemy.z, nextEnemy.z, t),
         radius: nextEnemy.radius,
         hp: nextEnemy.hp,
-        maxHp: nextEnemy.maxHp
+        maxHp: nextEnemy.maxHp,
+        ...(nextEnemy.headHeight !== undefined
+          ? { headHeight: nextEnemy.headHeight }
+          : {}),
+        ...(nextEnemy.lastHitZone !== undefined
+          ? { lastHitZone: nextEnemy.lastHitZone }
+          : {})
       });
     })
   );
+}
+
+function interpolateWeapon(
+  prevWeapon: PlayerWeaponSnapshot | undefined,
+  nextWeapon: PlayerWeaponSnapshot | undefined,
+  t: number
+): PlayerWeaponSnapshot | undefined {
+  if (nextWeapon === undefined) return undefined;
+  if (!prevWeapon || prevWeapon.weaponId !== nextWeapon.weaponId) {
+    return nextWeapon;
+  }
+  return Object.freeze({
+    weaponId: nextWeapon.weaponId,
+    fireMode: nextWeapon.fireMode,
+    ammoInMag: nextWeapon.ammoInMag,
+    magazineSize: nextWeapon.magazineSize,
+    reserveAmmo: nextWeapon.reserveAmmo,
+    reloading: nextWeapon.reloading,
+    reloadProgress:
+      prevWeapon.reloading && nextWeapon.reloading
+        ? lerp(prevWeapon.reloadProgress, nextWeapon.reloadProgress, t)
+        : nextWeapon.reloadProgress,
+    spread: lerp(prevWeapon.spread, nextWeapon.spread, t),
+    recoilPitch: lerp(prevWeapon.recoilPitch, nextWeapon.recoilPitch, t),
+    recoilYaw: lerp(prevWeapon.recoilYaw, nextWeapon.recoilYaw, t),
+    loadout: nextWeapon.loadout
+  });
 }
 
 /**
@@ -107,6 +154,14 @@ export function interpolateSnapshots(
   const a = prev.player;
   const b = next.player;
   const enemies = interpolateEnemies(prev.enemies, next.enemies, t);
+  const weapon = interpolateWeapon(a.weapon, b.weapon, t);
+  const eyeHeight =
+    a.eyeHeight !== undefined && b.eyeHeight !== undefined
+      ? lerp(a.eyeHeight, b.eyeHeight, t)
+      : b.eyeHeight;
+  const vz =
+    a.vz !== undefined && b.vz !== undefined ? lerp(a.vz, b.vz, t) : b.vz;
+
   return Object.freeze({
     tick: next.tick,
     phase: next.phase,
@@ -117,13 +172,25 @@ export function interpolateSnapshots(
       facing: lerpAngle(a.facing, b.facing, t),
       pitch: lerp(a.pitch, b.pitch, t),
       hp: b.hp,
-      maxHp: b.maxHp
+      maxHp: b.maxHp,
+      ...(vz !== undefined ? { vz } : {}),
+      ...(eyeHeight !== undefined ? { eyeHeight } : {}),
+      ...(b.grounded !== undefined ? { grounded: b.grounded } : {}),
+      ...(b.sprinting !== undefined ? { sprinting: b.sprinting } : {}),
+      ...(weapon !== undefined ? { weapon } : {})
     }),
     inventory: next.inventory,
     ...(enemies !== undefined ? { enemies } : {}),
     ...(next.outcome !== undefined ? { outcome: next.outcome } : {}),
     ...(next.fireCooldownMs !== undefined
       ? { fireCooldownMs: next.fireCooldownMs }
-      : {})
+      : {}),
+    ...(next.score !== undefined ? { score: next.score } : {}),
+    ...(next.combo !== undefined ? { combo: next.combo } : {}),
+    ...(next.comboTimerMs !== undefined
+      ? { comboTimerMs: next.comboTimerMs }
+      : {}),
+    ...(next.maxCombo !== undefined ? { maxCombo: next.maxCombo } : {}),
+    ...(next.hitmarker !== undefined ? { hitmarker: next.hitmarker } : {})
   });
 }

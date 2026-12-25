@@ -9,25 +9,21 @@ const MESSAGES: Readonly<Record<Locale, Readonly<Record<string, string>>>> = {
 };
 
 /**
- * S-006 波次 HUD 內建備援文案。Content 尚未把這些 key 加入 data/locales/ 前，
+ * S-006 波次 HUD 內建備援文案（與 Content PR #44 的 4 個純標籤 key 一致）。Content 尚未把這些 key 加入 data/locales/ 前，
  * 以及 key 缺漏時使用，避免畫面出現原始 key。
  */
 export const WAVE_FALLBACK_MESSAGES: Readonly<Record<Locale, Readonly<Record<string, string>>>> = {
   'zh-TW': {
     'hud.wave': '波次',
-    'hud.wave_remaining': '本波剩餘',
-    'hud.wave_started': '第 {wave} / {total} 波開始',
-    'hud.wave_intermission': '整備中：第 {wave} / {total} 波 {seconds} 秒後開始',
-    'hud.wave_cleared': '第 {wave} 波已清除',
-    'hud.wave_all_cleared': '全部波次已清除'
+    'hud.wave_remaining': '本波剩餘敵人',
+    'hud.intermission': '整備中',
+    'hud.wave_cleared': '本波肅清'
   },
   en: {
     'hud.wave': 'Wave',
-    'hud.wave_remaining': 'Left in wave',
-    'hud.wave_started': 'Wave {wave} / {total} begins',
-    'hud.wave_intermission': 'Intermission: wave {wave} / {total} in {seconds}s',
-    'hud.wave_cleared': 'Wave {wave} cleared',
-    'hud.wave_all_cleared': 'All waves cleared'
+    'hud.wave_remaining': 'Enemies left in wave',
+    'hud.intermission': 'Intermission',
+    'hud.wave_cleared': 'Wave cleared'
   }
 };
 

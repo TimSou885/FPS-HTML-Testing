@@ -61,16 +61,16 @@ describe('S-006 波次 HUD', () => {
     expect(wave.style.display).toBe('flex');
     expect(wave.dataset.waveState).toBe('active');
     expect(waveText.textContent).toBe('波次 2 / 4');
-    expect(remaining.textContent).toBe('本波剩餘: 5');
+    expect(remaining.textContent).toBe('本波剩餘敵人: 5');
     expect(countdown.style.display).toBe('none');
 
     hud.update(makeSnapshot({ wave: makeWave({ currentWave: 3, remainingInWave: 1 }) }));
     expect(waveText.textContent).toBe('波次 3 / 4');
-    expect(remaining.textContent).toBe('本波剩餘: 1');
+    expect(remaining.textContent).toBe('本波剩餘敵人: 1');
 
     hud.setLocale('en');
     expect(waveText.textContent).toBe('Wave 3 / 4');
-    expect(remaining.textContent).toBe('Left in wave: 1');
+    expect(remaining.textContent).toBe('Enemies left in wave: 1');
     hud.dispose();
   });
 
@@ -110,7 +110,7 @@ describe('S-006 波次 HUD', () => {
     );
     expect(wave.dataset.waveState).toBe('intermission');
     expect(countdown.style.display).toBe('inline');
-    expect(countdown.textContent).toBe('◷ 5s');
+    expect(countdown.textContent).toBe('◷ 整備中 5s');
     expect(remaining.style.display).toBe('none');
 
     hud.update(
@@ -118,18 +118,18 @@ describe('S-006 波次 HUD', () => {
         wave: makeWave({ currentWave: 3, state: 'intermission', remainingInWave: 0, intermissionRemainingMs: 1500 })
       })
     );
-    expect(countdown.textContent).toBe('◷ 2s');
+    expect(countdown.textContent).toBe('◷ 整備中 2s');
 
     hud.update(
       makeSnapshot({
         wave: makeWave({ currentWave: 3, state: 'intermission', remainingInWave: 0, intermissionRemainingMs: 0 })
       })
     );
-    expect(countdown.textContent).toBe('◷ 0s');
+    expect(countdown.textContent).toBe('◷ 整備中 0s');
 
     hud.update(makeSnapshot({ wave: makeWave({ currentWave: 3, remainingInWave: 6 }) }));
     expect(countdown.style.display).toBe('none');
-    expect(remaining.textContent).toBe('本波剩餘: 6');
+    expect(remaining.textContent).toBe('本波剩餘敵人: 6');
     hud.dispose();
   });
 
@@ -155,7 +155,7 @@ describe('S-006 波次事件提示', () => {
     bus.emit('wave.started', { waveNumber: 1, totalWaves: 4, enemyCount: 3 });
     expect(prompt.style.display).toBe('block');
     expect(prompt.dataset.prompt).toBe('started');
-    expect(prompt.textContent).toBe('▶ 第 1 / 4 波開始');
+    expect(prompt.textContent).toBe('▶ 波次 1 / 4');
 
     vi.advanceTimersByTime(1999);
     expect(prompt.style.display).toBe('block');
@@ -171,12 +171,12 @@ describe('S-006 波次事件提示', () => {
 
     hud.notifyEvent('wave.cleared', { waveNumber: 2, totalWaves: 4, nextWaveNumber: 3, intermissionMs: 5000 });
     expect(prompt.dataset.prompt).toBe('cleared');
-    expect(prompt.textContent).toBe('✓ 第 2 波已清除');
+    expect(prompt.textContent).toBe('✓ 本波肅清 · 波次 2 / 4');
     vi.advanceTimersByTime(1500);
     expect(prompt.style.display).toBe('none');
 
     hud.notifyEvent('wave.cleared', { waveNumber: 4, totalWaves: 4, nextWaveNumber: null, intermissionMs: 0 });
-    expect(prompt.textContent).toBe('✓ 全部波次已清除');
+    expect(prompt.textContent).toBe('✓ 本波肅清 · 波次 4 / 4');
     hud.dispose();
   });
 
@@ -189,7 +189,7 @@ describe('S-006 波次事件提示', () => {
     // 事件先於 snapshot 進入 intermission
     bus.emit('wave.intermission', { nextWaveNumber: 3, totalWaves: 4, remainingMs: 5000 });
     expect(prompt.dataset.prompt).toBe('intermission');
-    expect(prompt.textContent).toBe('◷ 整備中：第 3 / 4 波 5 秒後開始');
+    expect(prompt.textContent).toBe('◷ 整備中 · 波次 3 / 4 · 5s');
 
     hud.update(makeSnapshot({ wave: makeWave({ currentWave: 2 }) }));
     expect(prompt.style.display).toBe('block');
@@ -197,14 +197,14 @@ describe('S-006 波次事件提示', () => {
     hud.update(
       makeSnapshot({ wave: makeWave({ currentWave: 3, state: 'intermission', intermissionRemainingMs: 3100 }) })
     );
-    expect(prompt.textContent).toContain('4 秒後開始');
+    expect(prompt.textContent).toContain('· 4s');
     vi.advanceTimersByTime(5000);
     expect(prompt.style.display).toBe('block');
 
     hud.update(
       makeSnapshot({ wave: makeWave({ currentWave: 3, state: 'intermission', intermissionRemainingMs: 900 }) })
     );
-    expect(prompt.textContent).toContain('1 秒後開始');
+    expect(prompt.textContent).toContain('· 1s');
 
     hud.update(makeSnapshot({ wave: makeWave({ currentWave: 3 }) }));
     expect(prompt.style.display).toBe('none');
@@ -215,18 +215,19 @@ describe('S-006 波次事件提示', () => {
     const en = setup({ locale: 'en' });
     en.hud.update(makeSnapshot({ wave: makeWave() }));
     en.hud.notifyEvent('wave.started', { waveNumber: 2, totalWaves: 4, enemyCount: 8 });
-    expect(en.prompt.textContent).toBe('▶ Wave 2 / 4 begins');
+    expect(en.prompt.textContent).toBe('▶ Wave 2 / 4');
     en.hud.notifyEvent('wave.intermission', { nextWaveNumber: 3, totalWaves: 4, remainingMs: 3000 });
-    expect(en.prompt.textContent).toBe('◷ Intermission: wave 3 / 4 in 3s');
+    expect(en.prompt.textContent).toBe('◷ Intermission · Wave 3 / 4 · 3s');
     en.hud.notifyEvent('wave.cleared', { waveNumber: 3, totalWaves: 4, nextWaveNumber: 4, intermissionMs: 3000 });
-    expect(en.prompt.textContent).toBe('✓ Wave 3 cleared');
+    expect(en.prompt.textContent).toBe('✓ Wave cleared · Wave 3 / 4');
     en.hud.dispose();
 
     const zh = setup();
     zh.hud.update(makeSnapshot({ wave: makeWave() }));
     zh.hud.notifyEvent('wave.cleared', { waveNumber: 2, totalWaves: 4, nextWaveNumber: 3, intermissionMs: 0 });
     const allText = [zh.wave, zh.prompt].map((el) => el.textContent + zh.remaining.textContent).join(' ');
-    expect(allText).not.toContain('hud.wave');
+    expect(allText).not.toContain('hud.');
+    expect(zh.prompt.textContent).toBe('✓ 本波肅清 · 波次 2 / 4');
     zh.hud.dispose();
 
     const locales = ['zh-TW', 'en'].map((name) =>

@@ -150,21 +150,33 @@ export function createWaveHud(options: WaveHudOptions): WaveHud {
       delete promptEl.dataset.prompt;
       return;
     }
-    const vars = { wave: prompt.wave, total: prompt.total };
+    // Content 的 4 個 key 都是純標籤（無佔位符），數字與倒數由 HUD 組合在標籤旁。
+    // 若日後 locale 文案含 {wave}／{total}／{seconds}，仍會代入。
+    const waveLabel = formatMessage(tWithFallback(locale, 'hud.wave'), {
+      wave: prompt.wave,
+      total: prompt.total
+    });
+    const waveNumbers = `${waveLabel} ${prompt.wave} / ${prompt.total}`;
     let icon = '▶ ';
     let text: string;
     if (prompt.kind === 'started') {
-      text = formatMessage(tWithFallback(locale, 'hud.wave_started'), vars);
+      text = waveNumbers;
     } else if (prompt.kind === 'intermission') {
       icon = '◷ ';
       const seconds = intermissionSeconds(wave) ?? 0;
-      text = formatMessage(tWithFallback(locale, 'hud.wave_intermission'), { ...vars, seconds });
+      const label = formatMessage(tWithFallback(locale, 'hud.intermission'), {
+        wave: prompt.wave,
+        total: prompt.total,
+        seconds
+      });
+      text = `${label} · ${waveNumbers} · ${seconds}s`;
     } else {
       icon = '✓ ';
-      text =
-        prompt.nextWave === null
-          ? tWithFallback(locale, 'hud.wave_all_cleared')
-          : formatMessage(tWithFallback(locale, 'hud.wave_cleared'), vars);
+      const label = formatMessage(tWithFallback(locale, 'hud.wave_cleared'), {
+        wave: prompt.wave,
+        total: prompt.total
+      });
+      text = `${label} · ${waveNumbers}`;
     }
     promptEl.textContent = icon + text;
     promptEl.dataset.prompt = prompt.kind;
@@ -197,7 +209,7 @@ export function createWaveHud(options: WaveHudOptions): WaveHud {
     if (state === 'intermission') {
       remainingEl.textContent = '';
       remainingEl.style.display = 'none';
-      countdownEl.textContent = `◷ ${intermissionSeconds(wave) ?? 0}s`;
+      countdownEl.textContent = `◷ ${tWithFallback(locale, 'hud.intermission')} ${intermissionSeconds(wave) ?? 0}s`;
       countdownEl.style.display = 'inline';
     } else {
       countdownEl.textContent = '';

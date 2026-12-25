@@ -338,4 +338,211 @@ describe('createCombatHud', () => {
 
     hud.dispose();
   });
+
+  it('S-004 修正：一槍爆頭擊殺時 hitmarker 為 kill，仍顯示 ★ 爆頭！ 直到標記結束', () => {
+    vi.useFakeTimers();
+    const doc = new FakeDocument();
+    const container = doc.createElement('div');
+    const bus = new EventBus<GameEvents>();
+    const hud = createCombatHud({
+      container: container as unknown as HTMLElement,
+      events: bus,
+      locale: 'zh-TW',
+      hitFlashMs: 120
+    });
+    const hitmarker = container.find((el) => el.dataset.hudHitmarker === 'true')!;
+    const headshot = container.find((el) => el.dataset.hudHeadshot === 'true')!;
+
+    hud.update(makeSnapshot({ hitmarker: null }));
+
+    // 核心事件順序：player.fired → enemy.damaged → enemy.defeated
+    bus.emit('player.fired', {
+      hit: true,
+      instanceId: 'e-1',
+      weaponId: 'tactical_pistol',
+      headshot: true,
+      hitZone: 'head'
+    });
+    bus.emit('enemy.damaged', {
+      instanceId: 'e-1',
+      enemyId: 'drone_basic',
+      damage: 40,
+      hp: 0,
+      maxHp: 30,
+      headshot: true,
+      hitZone: 'head',
+      critical: true
+    });
+    bus.emit('enemy.defeated', {
+      enemyId: 'drone_basic',
+      x: 5,
+      y: 0,
+      instanceId: 'e-1',
+      headshot: true,
+      hitZone: 'head'
+    });
+
+    // 同幀與後續幀：snapshot 標記為 kill 且 remainingMs > 0
+    for (const remainingMs of [180, 160, 120, 40]) {
+      hud.update(makeSnapshot({ hitmarker: { kind: 'kill', remainingMs, seq: 1 } }));
+      expect(hitmarker.dataset.active).toBe('true');
+      expect(hitmarker.dataset.kind).toBe('kill');
+      expect(headshot.style.display).toBe('block');
+      expect(headshot.textContent).toContain('爆頭');
+    }
+
+    // 事件閃爍計時結束後，snapshot 標記仍有效時繼續顯示
+    vi.advanceTimersByTime(200);
+    hud.update(makeSnapshot({ hitmarker: { kind: 'kill', remainingMs: 20, seq: 1 } }));
+    expect(hitmarker.dataset.kind).toBe('kill');
+    expect(headshot.style.display).toBe('block');
+
+    // remainingMs 歸零 → 隱藏
+    hud.update(makeSnapshot({ hitmarker: { kind: 'kill', remainingMs: 0, seq: 1 } }));
+    expect(headshot.style.display).toBe('none');
+  });
+
+  it('S-004 修正：爆頭擊殺提示在 hitmarker 變為 null 或 undefined 時隱藏', () => {
+    const doc = new FakeDocument();
+    const container = doc.createElement('div');
+    const hud = createCombatHud({ container: container as unknown as HTMLElement, locale: 'zh-TW' });
+    const headshot = container.find((el) => el.dataset.hudHeadshot === 'true')!;
+    const hitmarker = container.find((el) => el.dataset.hudHitmarker === 'true')!;
+
+    const killByHeadshot = () => {
+      hud.notifyEvent('enemy.damaged', {
+        instanceId: 'e-1',
+        enemyId: 'drone_basic',
+        damage: 30,
+        hp: 0,
+        maxHp: 30,
+        headshot: true,
+        hitZone: 'head'
+      });
+      hud.notifyEvent('enemy.defeated', {
+        enemyId: 'drone_basic',
+        x: 5,
+        y: 0,
+        instanceId: 'e-1',
+        headshot: true,
+        hitZone: 'head'
+      });
+      hud.update(makeSnapshot({ hitmarker: { kind: 'kill', remainingMs: 180, seq: 2 } }));
+      expect(hitmarker.dataset.kind).toBe('kill');
+      expect(headshot.style.display).toBe('block');
+    };
+
+    killByHeadshot();
+    hud.update(makeSnapshot({ hitmarker: null }));
+    expect(headshot.style.display).toBe('none');
+
+    killByHeadshot();
+    hud.update(makeSnapshot({ hitmarker: undefined }));
+    expect(headshot.style.display).toBe('none');
+
+    hud.dispose();
+  });
+
+  it('S-004 修正：爆頭擊殺後下一次普通身體命中會隱藏爆頭提示（事件與 snapshot）', () => {
+    const doc = new FakeDocument();
+    const container = doc.createElement('div');
+    const hud = createCombatHud({ container: container as unknown as HTMLElement, locale: 'zh-TW' });
+    const headshot = container.find((el) => el.dataset.hudHeadshot === 'true')!;
+    const hitmarker = container.find((el) => el.dataset.hudHitmarker === 'true')!;
+
+    const headshotKill = () => {
+      hud.notifyEvent('player.fired', { hit: true, instanceId: 'e-1', headshot: true, hitZone: 'head' });
+      hud.notifyEvent('enemy.damaged', {
+        instanceId: 'e-1',
+        enemyId: 'drone_basic',
+        damage: 40,
+        hp: 0,
+        maxHp: 30,
+        headshot: true,
+        hitZone: 'head',
+        critical: true
+      });
+      hud.notifyEvent('enemy.defeated', {
+        enemyId: 'drone_basic',
+        x: 5,
+        y: 0,
+        instanceId: 'e-1',
+        headshot: true,
+        hitZone: 'head'
+      });
+      hud.update(makeSnapshot({ hitmarker: { kind: 'kill', remainingMs: 180, seq: 3 } }));
+      expect(hitmarker.dataset.kind).toBe('kill');
+      expect(headshot.style.display).toBe('block');
+    };
+
+    // 經由事件：player.fired 明確非爆頭 + enemy.damaged 身體命中
+    headshotKill();
+    hud.notifyEvent('player.fired', { hit: true, instanceId: 'e-2', headshot: false, hitZone: 'body' });
+    hud.notifyEvent('enemy.damaged', {
+      instanceId: 'e-2',
+      enemyId: 'drone_basic',
+      damage: 20,
+      hp: 10,
+      maxHp: 30,
+      headshot: false,
+      hitZone: 'body',
+      critical: false
+    });
+    hud.update(makeSnapshot({ hitmarker: { kind: 'hit', remainingMs: 170, seq: 4 } }));
+    expect(hitmarker.dataset.kind).toBe('hit');
+    expect(headshot.style.display).toBe('none');
+
+    // 只經由 snapshot.hitmarker.kind === 'hit'
+    headshotKill();
+    hud.update(makeSnapshot({ hitmarker: { kind: 'hit', remainingMs: 150, seq: 5 } }));
+    expect(hitmarker.dataset.kind).toBe('hit');
+    expect(headshot.style.display).toBe('none');
+
+    // 經由非爆頭 enemy.defeated（身體擊殺）
+    headshotKill();
+    hud.notifyEvent('enemy.defeated', {
+      enemyId: 'drone_basic',
+      x: 8,
+      y: 2,
+      instanceId: 'e-2',
+      headshot: false,
+      hitZone: 'body'
+    });
+    hud.update(makeSnapshot({ hitmarker: { kind: 'kill', remainingMs: 170, seq: 6 } }));
+    expect(hitmarker.dataset.kind).toBe('kill');
+    expect(headshot.style.display).toBe('none');
+
+    hud.dispose();
+  });
+
+  it('S-004 修正：未帶 headshot 的 player.fired 不會清掉同一次射擊的爆頭擊殺提示', () => {
+    const doc = new FakeDocument();
+    const container = doc.createElement('div');
+    const hud = createCombatHud({ container: container as unknown as HTMLElement, locale: 'zh-TW' });
+    const headshot = container.find((el) => el.dataset.hudHeadshot === 'true')!;
+    const hitmarker = container.find((el) => el.dataset.hudHitmarker === 'true')!;
+
+    hud.notifyEvent('enemy.damaged', {
+      instanceId: 'e-1',
+      enemyId: 'drone_basic',
+      damage: 40,
+      hp: 0,
+      maxHp: 30,
+      headshot: true,
+      hitZone: 'head'
+    });
+    hud.notifyEvent('enemy.defeated', {
+      enemyId: 'drone_basic',
+      x: 5,
+      y: 0,
+      instanceId: 'e-1',
+      headshot: true
+    });
+    hud.notifyEvent('player.fired', { hit: true, instanceId: 'e-1' });
+    hud.update(makeSnapshot({ hitmarker: { kind: 'kill', remainingMs: 180, seq: 7 } }));
+    expect(hitmarker.dataset.kind).toBe('kill');
+    expect(headshot.style.display).toBe('block');
+
+    hud.dispose();
+  });
 });

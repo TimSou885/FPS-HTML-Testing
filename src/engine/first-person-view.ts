@@ -14,9 +14,11 @@ import {
 } from 'three';
 import type { GameSnapshot } from '../contracts/game';
 import { firstPersonCameraPose, interpolateSnapshots } from './coords';
+import { createEnemyVisuals, type EnemyVisuals } from './enemy-visuals';
 
 /**
- * S-001 第一人稱渲染。只讀 Snapshot，可插值，不修改核心。
+ * 第一人稱 3D 渲染（S-001 鏡頭與場地 + S-002 程序化敵人）。
+ * 只讀 Snapshot，可插值，不修改核心。
  * 佔位外觀全部使用 Three.js 內建幾何體（docs/ART_GUIDE.md），不載入素材檔。
  */
 
@@ -165,6 +167,7 @@ export function createFirstPersonView(
 
   let renderer: WebGLRenderer | null = null;
   let placeholder: PlaceholderScene | null = null;
+  let enemyVisuals: EnemyVisuals | null = null;
   let camera: PerspectiveCamera | null = null;
   let running = false;
   let rafId = 0;
@@ -187,7 +190,7 @@ export function createFirstPersonView(
     return typeof alpha === 'number' && Number.isFinite(alpha) ? alpha : 1;
   };
 
-  const draw = () => {
+  const draw = (frameDeltaMs: number) => {
     if (!renderer || !camera || !placeholder || status === 'context-lost') return;
     const latest = session.snapshot();
     if (latest !== current && latest.tick !== current.tick) {
@@ -200,6 +203,7 @@ export function createFirstPersonView(
       previous === null
         ? current
         : interpolateSnapshots(previous, current, readAlpha());
+    enemyVisuals?.sync(view, frameDeltaMs);
     const pose = firstPersonCameraPose(view.player);
     camera.position.set(pose.position.x, pose.position.y, pose.position.z);
     camera.lookAt(pose.target.x, pose.target.y, pose.target.z);
@@ -216,7 +220,7 @@ export function createFirstPersonView(
     const delta = lastTimeMs === null ? 0 : Math.min(nowMs - lastTimeMs, maxFrameDeltaMs);
     lastTimeMs = nowMs;
     if (delta > 0) session.step(delta);
-    draw();
+    draw(delta);
   };
 
   const stopLoop = () => {
@@ -239,9 +243,12 @@ export function createFirstPersonView(
     try {
       renderer = new WebGLRenderer({ canvas, antialias: true });
       placeholder = buildPlaceholderScene();
+      enemyVisuals = createEnemyVisuals(placeholder.scene);
       camera = new PerspectiveCamera(75, 1, 0.1, 200);
       camera.rotation.order = 'YXZ';
     } catch {
+      enemyVisuals?.dispose();
+      enemyVisuals = null;
       renderer?.dispose();
       renderer = null;
       placeholder?.dispose();
@@ -295,6 +302,8 @@ export function createFirstPersonView(
       if (status === 'disposed') return;
       stopLoop();
       for (const cleanup of cleanups.splice(0)) cleanup();
+      enemyVisuals?.dispose();
+      enemyVisuals = null;
       placeholder?.dispose();
       placeholder = null;
       renderer?.dispose();

@@ -5,7 +5,11 @@ import {
   InputModel,
   KeyboardMove,
   TouchTracker,
-  isFireKey,
+  isCycleWeaponKey,
+  isJumpKey,
+  isReloadKey,
+  isSprintKey,
+  weaponSlotIndexFromKey,
   type InputOptions,
   type TouchTrackerOptions,
   type TouchTrackerResult
@@ -18,13 +22,13 @@ export interface PlayerInputOptions extends InputOptions, TouchTrackerOptions {
   surface: HTMLElement;
   /** 鍵盤事件監聽目標，預設 window。 */
   keyboardTarget?: Window;
-  /** 觸控搖桿與開火鈕掛載容器，預設 document.body。 */
+  /** 觸控搖桿與戰鬥按鈕掛載容器，預設 document.body。 */
   controlsContainer?: HTMLElement;
   /** 滑鼠點擊 surface 時要求 Pointer Lock，預設 true。 */
   pointerLock?: boolean;
   /** 未鎖定時，按住滑鼠左鍵拖曳也可轉向，預設 true。 */
   dragLookWithoutLock?: boolean;
-  /** 顯示觸控搖桿與開火按鈕，預設 true。 */
+  /** 顯示觸控搖桿與戰鬥按鈕，預設 true。 */
   showTouchControls?: boolean;
   /** 觸控按鈕語系，未提供時依瀏覽器語系自動判斷（預設 zh-TW）。 */
   locale?: InputLocale;
@@ -42,9 +46,11 @@ export interface PlayerInput {
   detach(): void;
   /** 取出自上次呼叫以來累積的契約指令。建議每幀呼叫一次。 */
   drain(): GameCommand[];
-  /** 啟用或停用輸入。停用時清空輸入。 */
+  /** 啟用或停用輸入。停用時清空輸入並隱藏觸控戰鬥按鈕（避免殘留在選單上）。 */
   setEnabled(enabled: boolean): void;
   isEnabled(): boolean;
+  /** 可選：同步核心目前裝備的武器 ID（讓 Q／滾輪／切槍鈕與核心一致）。 */
+  setActiveWeapon?(weaponId: string): void;
   /** 清空所有按住的輸入（例如失焦）。 */
   reset(): void;
 }
@@ -52,18 +58,26 @@ export interface PlayerInput {
 const STICK_BASE_PX = 112; // 觸控熱區 ≥ 44x44 CSS px
 const STICK_KNOB_PX = 48;
 const FIRE_BTN_PX = 68; // 依 ART_GUIDE.md：最小 56 px，建議 64–72 px 圓形
+const ACTION_BTN_PX = 52; // 觸控熱區 ≥ 44x44 CSS px
 const FIRE_BG_IDLE = 'rgba(194, 24, 91, 0.55)';
 const FIRE_BG_PRESSED = 'rgba(194, 24, 91, 0.88)';
+const ACTION_BG_IDLE = 'rgba(15, 23, 42, 0.72)';
+const ACTION_BG_PRESSED = 'rgba(51, 65, 85, 0.92)';
+const SPRINT_BG_ACTIVE = 'rgba(14, 116, 144, 0.88)';
 
-const FIRE_LABELS: Readonly<Record<InputLocale, string>> = {
-  'zh-TW': zhTwLocale['hud.fire'] ?? 'hud.fire',
-  en: enLocale['hud.fire'] ?? zhTwLocale['hud.fire'] ?? 'hud.fire'
+const LOCALES: Readonly<Record<InputLocale, Readonly<Record<string, string>>>> = {
+  'zh-TW': zhTwLocale,
+  en: enLocale
 };
 
 function resolveLocale(explicit?: InputLocale): InputLocale {
   if (explicit) return explicit;
   const lang = typeof navigator !== 'undefined' ? navigator.language : '';
   return lang.toLowerCase().startsWith('en') ? 'en' : 'zh-TW';
+}
+
+function labelFor(locale: InputLocale, key: string): string {
+  return LOCALES[locale]?.[key] ?? LOCALES['zh-TW'][key] ?? key;
 }
 
 export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
@@ -78,12 +92,19 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
 
   let attached = false;
   let mouseDragging = false;
+  let mouseFireActive = false;
+  let touchSprintToggled = false;
   let lastMouse: { x: number; y: number } | null = null;
   const mousePointers = new Set<number>();
   const firePointers = new Set<number>();
+  const controlPointers = new Set<number>();
+  const sprintKeys = new Set<string>();
   let stickBase: HTMLDivElement | null = null;
   let stickKnob: HTMLDivElement | null = null;
+  let controlsLayer: HTMLDivElement | null = null;
   let fireButton: HTMLButtonElement | null = null;
+  let sprintButton: HTMLButtonElement | null = null;
+  const actionButtons: HTMLButtonElement[] = [];
   let previousTouchAction = '';
   const cleanups: Array<() => void> = [];
 
@@ -109,10 +130,14 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
     return doc().pointerLockElement === surface;
   }
 
-  function isFromFireButton(event: Event): boolean {
-    if (!fireButton) return false;
+  function isFromControls(event: Event): boolean {
+    if (!controlsLayer) return false;
     const target = event.target;
-    return target === fireButton || (typeof Node !== 'undefined' && target instanceof Node && fireButton.contains(target));
+    if (target === controlsLayer) return true;
+    for (const btn of actionButtons) {
+      if (target === btn) return true;
+    }
+    return typeof Node !== 'undefined' && target instanceof Node && controlsLayer.contains(target);
   }
 
   function updateKeyboard(): void {
@@ -129,6 +154,29 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
     else delete fireButton.dataset.pressed;
   }
 
+  function updateSprintVisual(): void {
+    if (!sprintButton) return;
+    sprintButton.setAttribute('aria-pressed', touchSprintToggled ? 'true' : 'false');
+    sprintButton.style.background = touchSprintToggled ? SPRINT_BG_ACTIVE : ACTION_BG_IDLE;
+    sprintButton.style.borderColor = touchSprintToggled
+      ? '#38BDF8'
+      : 'rgba(255, 255, 255, 0.78)';
+    if (touchSprintToggled) sprintButton.dataset.active = 'true';
+    else delete sprintButton.dataset.active;
+  }
+
+  function syncControlsVisibility(): void {
+    const enabled = model.isEnabled();
+    if (controlsLayer) {
+      controlsLayer.style.display = enabled ? 'block' : 'none';
+      controlsLayer.setAttribute('aria-hidden', enabled ? 'false' : 'true');
+    }
+    for (const btn of actionButtons) {
+      btn.disabled = !enabled;
+      btn.style.opacity = enabled ? '1' : '0.45';
+    }
+  }
+
   function applyTouch(result: TouchTrackerResult): void {
     if (result.moveChanged) model.setMove('touch', result.move.x, result.move.y);
     if (result.lookDx !== 0 || result.lookDy !== 0) {
@@ -140,7 +188,7 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
   function renderStick(result: TouchTrackerResult): void {
     if (!stickBase || !stickKnob) return;
     const rect = surface.getBoundingClientRect();
-    if (!result.stick) {
+    if (!result.stick || !model.isEnabled()) {
       stickBase.style.display = 'none';
       return;
     }
@@ -185,44 +233,137 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
     mountRoot().appendChild(stickBase);
   }
 
-  function createFireButton(): void {
-    if (!showTouch) return;
-    const d = doc();
-    const label = FIRE_LABELS[locale];
-    const btn = d.createElement('button');
-    btn.type = 'button';
-    btn.textContent = label;
-    btn.setAttribute('aria-label', label);
-    btn.dataset.inputFire = 'true';
-    btn.disabled = !model.isEnabled();
+  function styleTouchButton(
+    btn: HTMLButtonElement,
+    sizePx: number,
+    position: Record<string, string>,
+    bg: string
+  ): void {
     Object.assign(btn.style, {
       position: 'fixed',
-      right: 'calc(20px + env(safe-area-inset-right, 0px))',
-      bottom: 'calc(20px + env(safe-area-inset-bottom, 0px))',
-      width: `${FIRE_BTN_PX}px`,
-      height: `${FIRE_BTN_PX}px`,
-      minWidth: '56px',
-      minHeight: '56px',
+      ...position,
+      width: `${sizePx}px`,
+      height: `${sizePx}px`,
+      minWidth: '48px',
+      minHeight: '48px',
       borderRadius: '50%',
-      border: '2.5px solid rgba(255, 255, 255, 0.9)',
-      background: FIRE_BG_IDLE,
+      border: '2px solid rgba(255, 255, 255, 0.78)',
+      background: bg,
       color: '#FFFFFF',
       fontFamily: 'system-ui, -apple-system, sans-serif',
-      fontSize: '14px',
+      fontSize: sizePx >= 64 ? '14px' : '11px',
       fontWeight: '700',
+      lineHeight: '1.1',
+      textAlign: 'center',
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      padding: '0',
+      padding: '4px',
       margin: '0',
       boxSizing: 'border-box',
       userSelect: 'none',
       webkitUserSelect: 'none',
       touchAction: 'none',
+      pointerEvents: 'auto',
       cursor: 'pointer',
       zIndex: '15',
       opacity: model.isEnabled() ? '1' : '0.45'
     });
+  }
+
+  function wireIsolatedActionButton(
+    btn: HTMLButtonElement,
+    onPress: () => void
+  ): void {
+    const activeIds = new Set<number>();
+    const setPressedVisual = (pressed: boolean): void => {
+      if (btn === sprintButton) return;
+      btn.style.background = pressed ? ACTION_BG_PRESSED : ACTION_BG_IDLE;
+      btn.style.transform = pressed && !prefersReducedMotion() ? 'scale(0.92)' : '';
+      if (pressed) btn.dataset.pressed = 'true';
+      else delete btn.dataset.pressed;
+    };
+
+    const onDown = (event: PointerEvent): void => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!model.isEnabled()) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      controlPointers.add(event.pointerId);
+      activeIds.add(event.pointerId);
+      try {
+        btn.setPointerCapture?.(event.pointerId);
+      } catch {
+        // 忽略無法捕捉的指標。
+      }
+      setPressedVisual(true);
+      onPress();
+    };
+
+    const onMove = (event: PointerEvent): void => {
+      event.stopPropagation();
+    };
+
+    const onEnd = (event: PointerEvent): void => {
+      event.stopPropagation();
+      controlPointers.delete(event.pointerId);
+      if (activeIds.delete(event.pointerId) && activeIds.size === 0) {
+        setPressedVisual(false);
+      }
+    };
+
+    const onKey = (event: KeyboardEvent): void => {
+      if (event.code === 'Enter' && !event.repeat && model.isEnabled()) {
+        event.preventDefault();
+        event.stopPropagation();
+        onPress();
+      }
+    };
+
+    listen(btn, 'pointerdown', onDown as (e: never) => void);
+    listen(btn, 'pointermove', onMove as (e: never) => void);
+    listen(btn, 'pointerup', onEnd as (e: never) => void);
+    listen(btn, 'pointercancel', onEnd as (e: never) => void);
+    listen(btn, 'lostpointercapture', onEnd as (e: never) => void);
+    listen(btn, 'keydown', onKey as (e: never) => void);
+    listen(btn, 'click', ((e: Event) => e.stopPropagation()) as (e: never) => void);
+    listen(btn, 'contextmenu', ((e: Event) => e.preventDefault()) as (e: never) => void);
+  }
+
+  function createTouchControls(): void {
+    if (!showTouch) return;
+    const d = doc();
+    const layer = d.createElement('div');
+    layer.dataset.inputTouchControls = 'true';
+    Object.assign(layer.style, {
+      position: 'fixed',
+      inset: '0',
+      pointerEvents: 'none',
+      zIndex: '15',
+      display: model.isEnabled() ? 'block' : 'none'
+    });
+
+    // 1. 開火按鈕（右下角，支援 press / hold / release）
+    const fireBtn = d.createElement('button');
+    const fireLabel = labelFor(locale, 'hud.fire');
+    fireBtn.type = 'button';
+    fireBtn.textContent = fireLabel;
+    fireBtn.setAttribute('aria-label', fireLabel);
+    fireBtn.dataset.inputFire = 'true';
+    fireBtn.dataset.inputControl = 'fire';
+    fireBtn.disabled = !model.isEnabled();
+    styleTouchButton(
+      fireBtn,
+      FIRE_BTN_PX,
+      {
+        right: 'calc(20px + env(safe-area-inset-right, 0px))',
+        bottom: 'calc(20px + env(safe-area-inset-bottom, 0px))'
+      },
+      FIRE_BG_IDLE
+    );
+    fireBtn.style.minWidth = '56px';
+    fireBtn.style.minHeight = '56px';
+    fireBtn.style.border = '2.5px solid rgba(255, 255, 255, 0.9)';
 
     const onFirePointerDown = (event: PointerEvent): void => {
       event.preventDefault();
@@ -230,13 +371,14 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       if (!model.isEnabled()) return;
       if (event.pointerType === 'mouse' && event.button !== 0) return;
       firePointers.add(event.pointerId);
+      controlPointers.add(event.pointerId);
       try {
-        btn.setPointerCapture?.(event.pointerId);
+        fireBtn.setPointerCapture?.(event.pointerId);
       } catch {
         // 忽略無法捕捉的指標。
       }
       updateFireVisual();
-      model.requestFire();
+      model.pressFire('touch');
     };
 
     const onFirePointerMove = (event: PointerEvent): void => {
@@ -245,8 +387,12 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
 
     const onFirePointerEnd = (event: PointerEvent): void => {
       event.stopPropagation();
+      controlPointers.delete(event.pointerId);
       if (firePointers.delete(event.pointerId)) {
         updateFireVisual();
+        if (firePointers.size === 0) {
+          model.releaseFire('touch');
+        }
       }
     };
 
@@ -258,17 +404,111 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       }
     };
 
-    listen(btn, 'pointerdown', onFirePointerDown as (e: never) => void);
-    listen(btn, 'pointermove', onFirePointerMove as (e: never) => void);
-    listen(btn, 'pointerup', onFirePointerEnd as (e: never) => void);
-    listen(btn, 'pointercancel', onFirePointerEnd as (e: never) => void);
-    listen(btn, 'lostpointercapture', onFirePointerEnd as (e: never) => void);
-    listen(btn, 'keydown', onFireKeyDown as (e: never) => void);
-    listen(btn, 'click', ((e: Event) => e.stopPropagation()) as (e: never) => void);
-    listen(btn, 'contextmenu', ((e: Event) => e.preventDefault()) as (e: never) => void);
+    listen(fireBtn, 'pointerdown', onFirePointerDown as (e: never) => void);
+    listen(fireBtn, 'pointermove', onFirePointerMove as (e: never) => void);
+    listen(fireBtn, 'pointerup', onFirePointerEnd as (e: never) => void);
+    listen(fireBtn, 'pointercancel', onFirePointerEnd as (e: never) => void);
+    listen(fireBtn, 'lostpointercapture', onFirePointerEnd as (e: never) => void);
+    listen(fireBtn, 'keydown', onFireKeyDown as (e: never) => void);
+    listen(fireBtn, 'click', ((e: Event) => e.stopPropagation()) as (e: never) => void);
+    listen(fireBtn, 'contextmenu', ((e: Event) => e.preventDefault()) as (e: never) => void);
+    fireButton = fireBtn;
+    actionButtons.push(fireBtn);
+    layer.appendChild(fireBtn);
 
-    fireButton = btn;
-    mountRoot().appendChild(btn);
+    // 2. 跳躍按鈕（開火正上方）
+    const jumpBtn = d.createElement('button');
+    const jumpLabel = labelFor(locale, 'hud.jump');
+    jumpBtn.type = 'button';
+    jumpBtn.textContent = jumpLabel;
+    jumpBtn.setAttribute('aria-label', jumpLabel);
+    jumpBtn.dataset.inputControl = 'jump';
+    jumpBtn.disabled = !model.isEnabled();
+    styleTouchButton(
+      jumpBtn,
+      ACTION_BTN_PX,
+      {
+        right: 'calc(24px + env(safe-area-inset-right, 0px))',
+        bottom: 'calc(102px + env(safe-area-inset-bottom, 0px))'
+      },
+      ACTION_BG_IDLE
+    );
+    wireIsolatedActionButton(jumpBtn, () => model.requestJump());
+    actionButtons.push(jumpBtn);
+    layer.appendChild(jumpBtn);
+
+    // 3. 換彈按鈕（開火左側）
+    const reloadBtn = d.createElement('button');
+    const reloadLabel = labelFor(locale, 'hud.reload');
+    reloadBtn.type = 'button';
+    reloadBtn.textContent = reloadLabel;
+    reloadBtn.setAttribute('aria-label', reloadLabel);
+    reloadBtn.dataset.inputControl = 'reload';
+    reloadBtn.disabled = !model.isEnabled();
+    styleTouchButton(
+      reloadBtn,
+      ACTION_BTN_PX,
+      {
+        right: 'calc(102px + env(safe-area-inset-right, 0px))',
+        bottom: 'calc(24px + env(safe-area-inset-bottom, 0px))'
+      },
+      ACTION_BG_IDLE
+    );
+    wireIsolatedActionButton(reloadBtn, () => model.requestReload());
+    actionButtons.push(reloadBtn);
+    layer.appendChild(reloadBtn);
+
+    // 4. 切槍按鈕（開火左上方）
+    const switchBtn = d.createElement('button');
+    const switchLabel = labelFor(locale, 'hud.switch_weapon');
+    switchBtn.type = 'button';
+    switchBtn.textContent = switchLabel;
+    switchBtn.setAttribute('aria-label', switchLabel);
+    switchBtn.dataset.inputControl = 'switch-weapon';
+    switchBtn.disabled = !model.isEnabled();
+    styleTouchButton(
+      switchBtn,
+      ACTION_BTN_PX,
+      {
+        right: 'calc(96px + env(safe-area-inset-right, 0px))',
+        bottom: 'calc(92px + env(safe-area-inset-bottom, 0px))'
+      },
+      ACTION_BG_IDLE
+    );
+    wireIsolatedActionButton(switchBtn, () => model.cycleWeapon(1));
+    actionButtons.push(switchBtn);
+    layer.appendChild(switchBtn);
+
+    // 5. 衝刺按鈕（左側搖桿上方，切換開關，方便單手拇指操作）
+    const sBtn = d.createElement('button');
+    const sprintLabel = labelFor(locale, 'hud.sprint');
+    sBtn.type = 'button';
+    sBtn.textContent = sprintLabel;
+    sBtn.setAttribute('aria-label', sprintLabel);
+    sBtn.setAttribute('aria-pressed', 'false');
+    sBtn.dataset.inputControl = 'sprint';
+    sBtn.disabled = !model.isEnabled();
+    styleTouchButton(
+      sBtn,
+      ACTION_BTN_PX,
+      {
+        left: 'calc(20px + env(safe-area-inset-left, 0px))',
+        bottom: 'calc(156px + env(safe-area-inset-bottom, 0px))'
+      },
+      ACTION_BG_IDLE
+    );
+    sprintButton = sBtn;
+    wireIsolatedActionButton(sBtn, () => {
+      touchSprintToggled = !touchSprintToggled;
+      model.setSprint('touch', touchSprintToggled);
+      updateSprintVisual();
+    });
+    actionButtons.push(sBtn);
+    layer.appendChild(sBtn);
+
+    controlsLayer = layer;
+    mountRoot().appendChild(layer);
+    syncControlsVisibility();
   }
 
   function localPoint(event: PointerEvent): { x: number; y: number } {
@@ -278,23 +518,56 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
 
   function resetAll(): void {
     keyboard.clear();
-    model.clearAll();
+    sprintKeys.clear();
+    touchSprintToggled = false;
+    model.clearAll(model.isEnabled());
     touch.clear();
     mouseDragging = false;
+    mouseFireActive = false;
     lastMouse = null;
     mousePointers.clear();
     firePointers.clear();
+    controlPointers.clear();
     updateFireVisual();
+    updateSprintVisual();
     renderStick({ moveChanged: false, move: { x: 0, y: 0 }, lookDx: 0, lookDy: 0, stick: null });
   }
 
   function onKeyDown(event: KeyboardEvent): void {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (isFireKey(event.code)) {
+    if (!model.isEnabled()) return;
+
+    if (isJumpKey(event.code)) {
       event.preventDefault();
-      if (!event.repeat) model.requestFire();
+      if (!event.repeat) model.requestJump();
       return;
     }
+
+    if (isSprintKey(event.code)) {
+      sprintKeys.add(event.code);
+      model.setSprint('keyboard', true);
+      return;
+    }
+
+    if (isReloadKey(event.code)) {
+      event.preventDefault();
+      if (!event.repeat) model.requestReload();
+      return;
+    }
+
+    if (isCycleWeaponKey(event.code)) {
+      event.preventDefault();
+      if (!event.repeat) model.cycleWeapon(1);
+      return;
+    }
+
+    const slotIdx = weaponSlotIndexFromKey(event.code);
+    if (slotIdx >= 0) {
+      event.preventDefault();
+      if (!event.repeat) model.requestSwitchWeaponSlot(slotIdx);
+      return;
+    }
+
     if (keyboard.press(event.code)) {
       event.preventDefault();
       updateKeyboard();
@@ -302,12 +575,24 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
   }
 
   function onKeyUp(event: KeyboardEvent): void {
+    if (isSprintKey(event.code)) {
+      sprintKeys.delete(event.code);
+      if (sprintKeys.size === 0) model.setSprint('keyboard', false);
+      return;
+    }
     if (keyboard.release(event.code)) updateKeyboard();
+  }
+
+  function onWheel(event: WheelEvent): void {
+    if (!model.isEnabled()) return;
+    if (event.deltaY === 0) return;
+    event.preventDefault();
+    model.cycleWeapon(event.deltaY > 0 ? 1 : -1);
   }
 
   function onPointerDown(event: PointerEvent): void {
     if (!model.isEnabled()) return;
-    if (firePointers.has(event.pointerId) || isFromFireButton(event)) return;
+    if (controlPointers.has(event.pointerId) || isFromControls(event)) return;
     if (event.pointerType === 'mouse') {
       mousePointers.add(event.pointerId);
       if (usePointerLock && !locked()) {
@@ -319,7 +604,8 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
         }
       }
       if (event.button === 0) {
-        model.requestFire();
+        mouseFireActive = true;
+        model.pressFire('mouse');
         try {
           surface.setPointerCapture?.(event.pointerId);
         } catch {
@@ -342,7 +628,7 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
 
   function onPointerMove(event: PointerEvent): void {
     if (!model.isEnabled()) return;
-    if (firePointers.has(event.pointerId) || isFromFireButton(event)) return;
+    if (controlPointers.has(event.pointerId) || isFromControls(event)) return;
     if (event.pointerType === 'mouse') {
       if (locked()) {
         model.addLookPixels(event.movementX, event.movementY, model.mouseSensitivity);
@@ -363,7 +649,7 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
   }
 
   function onPointerUp(event: PointerEvent): void {
-    if (firePointers.has(event.pointerId) || isFromFireButton(event)) return;
+    if (controlPointers.has(event.pointerId) || isFromControls(event)) return;
     if (event.pointerType === 'mouse') {
       mousePointers.delete(event.pointerId);
       if (surface.hasPointerCapture?.(event.pointerId)) {
@@ -372,6 +658,10 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       if (event.button === 0) {
         mouseDragging = false;
         lastMouse = null;
+        if (mouseFireActive) {
+          mouseFireActive = false;
+          model.releaseFire('mouse');
+        }
       }
       return;
     }
@@ -380,13 +670,17 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
   }
 
   function onPointerCancel(event: PointerEvent): void {
-    if (firePointers.has(event.pointerId) || isFromFireButton(event)) return;
+    if (controlPointers.has(event.pointerId) || isFromControls(event)) return;
     // 滑鼠放開按鍵後釋放捕捉也會觸發 lostpointercapture，不能當成取消。
     if (event.type === 'lostpointercapture' && event.pointerType === 'mouse') return;
     if (event.pointerType === 'mouse') {
       mousePointers.delete(event.pointerId);
       mouseDragging = false;
       lastMouse = null;
+      if (mouseFireActive) {
+        mouseFireActive = false;
+        model.releaseFire('mouse');
+      }
       return;
     }
     applyTouch(touch.end(event.pointerId));
@@ -410,23 +704,37 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       listen(surface, 'pointerup', onPointerUp as (e: never) => void);
       listen(surface, 'pointercancel', onPointerCancel as (e: never) => void);
       listen(surface, 'lostpointercapture', onPointerCancel as (e: never) => void);
+      listen(surface, 'wheel', onWheel as (e: never) => void, { passive: false });
       listen(surface, 'contextmenu', ((e: Event) => e.preventDefault()) as (e: never) => void);
       previousTouchAction = surface.style.touchAction;
       surface.style.touchAction = 'none';
       createStickVisual();
-      createFireButton();
+      createTouchControls();
     },
     detach(): void {
       if (!attached) return;
       attached = false;
       for (const off of cleanups.splice(0)) off();
-      resetAll();
+      keyboard.clear();
+      sprintKeys.clear();
+      touchSprintToggled = false;
+      model.clearAll(false);
+      touch.clear();
+      mouseDragging = false;
+      mouseFireActive = false;
+      lastMouse = null;
+      mousePointers.clear();
+      firePointers.clear();
+      controlPointers.clear();
       surface.style.touchAction = previousTouchAction;
       stickBase?.remove();
       stickBase = null;
       stickKnob = null;
-      fireButton?.remove();
+      controlsLayer?.remove();
+      controlsLayer = null;
       fireButton = null;
+      sprintButton = null;
+      actionButtons.length = 0;
     },
     drain(): GameCommand[] {
       const commands = model.drain();
@@ -438,21 +746,26 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
     setEnabled(enabled: boolean): void {
       if (!enabled) {
         keyboard.clear();
+        sprintKeys.clear();
+        touchSprintToggled = false;
         touch.clear();
         mouseDragging = false;
+        mouseFireActive = false;
         lastMouse = null;
         firePointers.clear();
+        controlPointers.clear();
         updateFireVisual();
-        renderStick({ moveChanged: false, move: { x: 0, y: 0 }, lookDx: 0, lookDy: 0, stick: null });
+        updateSprintVisual();
       }
       model.setEnabled(enabled);
-      if (fireButton) {
-        fireButton.disabled = !enabled;
-        fireButton.style.opacity = enabled ? '1' : '0.45';
-      }
+      renderStick({ moveChanged: false, move: { x: 0, y: 0 }, lookDx: 0, lookDy: 0, stick: null });
+      syncControlsVisibility();
     },
     isEnabled(): boolean {
       return model.isEnabled();
+    },
+    setActiveWeapon(weaponId: string): void {
+      model.setActiveWeapon(weaponId);
     },
     reset(): void {
       resetAll();

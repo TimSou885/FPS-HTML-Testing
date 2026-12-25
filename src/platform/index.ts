@@ -4,13 +4,26 @@ export type {
   PlayerInput,
   PlayerInputOptions
 } from './input/player-input';
-export { isFireKey, isMoveKey } from './input/input-model';
+export {
+  DEFAULT_WEAPON_ID,
+  DEFAULT_WEAPON_SLOTS,
+  isCycleWeaponKey,
+  isFireKey,
+  isJumpKey,
+  isMoveKey,
+  isReloadKey,
+  isSprintKey,
+  weaponSlotIndexFromKey
+} from './input/input-model';
 export type {
   FireCommand,
+  FireSource,
   InputOptions,
   LookCommand,
   MoveCommand,
-  MoveSource
+  MoveSource,
+  ReloadCommand,
+  SwitchWeaponCommand
 } from './input/input-model';
 export {
   createLocalSaveStore,

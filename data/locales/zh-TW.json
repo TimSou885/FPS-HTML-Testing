@@ -27,5 +27,17 @@
   "save.error.QUOTA_EXCEEDED": "本機儲存空間不足，無法存檔。",
   "save.overwrite.prompt": "現有存檔已損壞。覆蓋後將無法復原原本的資料，確定要覆蓋嗎？",
   "save.overwrite.confirm": "確認覆蓋",
-  "save.overwrite.cancel": "取消"
+  "save.overwrite.cancel": "取消",
+  "weapon.tactical_pistol": "戰術手槍",
+  "weapon.assault_rifle": "突擊步槍",
+  "hud.ammo": "彈藥",
+  "hud.reloading": "換彈中",
+  "hud.out_of_ammo": "彈藥耗盡",
+  "hud.headshot": "爆頭",
+  "hud.score": "分數",
+  "hud.combo": "連擊",
+  "hud.switch_weapon": "切槍",
+  "hud.reload": "換彈",
+  "hud.sprint": "衝刺",
+  "hud.jump": "跳躍"
 }

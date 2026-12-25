@@ -27,5 +27,17 @@
   "save.error.QUOTA_EXCEEDED": "Not enough local storage space to save.",
   "save.overwrite.prompt": "The existing save is damaged. Overwriting it will permanently replace the old data. Overwrite it?",
   "save.overwrite.confirm": "Overwrite",
-  "save.overwrite.cancel": "Cancel"
+  "save.overwrite.cancel": "Cancel",
+  "weapon.tactical_pistol": "Tactical Pistol",
+  "weapon.assault_rifle": "Assault Rifle",
+  "hud.ammo": "Ammo",
+  "hud.reloading": "Reloading",
+  "hud.out_of_ammo": "Out of ammo",
+  "hud.headshot": "Headshot",
+  "hud.score": "Score",
+  "hud.combo": "Combo",
+  "hud.switch_weapon": "Switch Weapon",
+  "hud.reload": "Reload",
+  "hud.sprint": "Sprint",
+  "hud.jump": "Jump"
 }

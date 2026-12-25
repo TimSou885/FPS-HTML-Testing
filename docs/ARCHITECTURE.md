@@ -54,12 +54,12 @@ Core → Event → Audio / UI / Effects
 ## 錯誤處理
 
 - `Command` 驗證失敗或狀態不符時回傳明確 `CommandResult` 錯誤碼（`INVALID_STATE`、`NOT_FOUND`、`INSUFFICIENT`、`REJECTED`），不拋出未捕捉例外中斷主迴圈。
-- 資料檔與存檔一律以 Zod `safeParse` 驗證；損壞或格式不符的存檔不得靜默覆蓋玩家資料（降級與恢復策略於 M1 S-003 細化：TBD）。
+- 資料檔與存檔一律以 Zod `safeParse` 驗證；損壞或格式不符的存檔不得靜默覆蓋玩家資料（詳見 `src/contracts/save.ts` 與 ADR-003：`load()` 保留原始資料並回報錯誤碼，`save()` 預設以 `CORRUPT_EXISTING_SAVE` 拒絕覆蓋損壞資料）。
 - 資產載入失敗或 WebGL context lost 由 `engine`／`platform` 捕捉並通知 UI 呈現可恢復提示（細節：TBD）。
 
 ## 存檔與 Migration
 
-- 存檔契約唯一來源為 `src/contracts/schemas/index.ts`（目前定義 `SaveV1Schema`，`schemaVersion: 1`）。
+- 存檔契約唯一來源為 `src/contracts/schemas/index.ts`（`SaveV1Schema`，相容式可選 `run?: SaveRunStateSchema`）與 `src/contracts/save.ts`（`SaveStore`、`parseSaveJson`、`serializeSave`）。
 - 任何存檔結構破壞性變更屬 L3 風險，必須先提交向後相容之 Migration 函式與 `tests/fixtures/saves/` 舊檔回歸測試。
 - 雲端存檔與後端連線目前停用（8 隻編制不含 Backend）。
 
@@ -87,3 +87,4 @@ Core → Event → Audio / UI / Effects
 
 - [ADR-001：採用 Phaser 4](./adr/ADR-001-engine.md)（Status: Accepted，Owner 於 2026-12-25 核准）
 - [ADR-002：改用 Three.js 0.188.0（真 3D 第一人稱）](./adr/ADR-002-engine-threejs.md)（Status: Accepted，Owner 於 2026-12-25 批准；取代 ADR-001）
+- [ADR-003：本機存檔採相容式擴充 `SaveV1Schema` 與損壞存檔保護契約](./adr/ADR-003-local-save-v1.md)（Status: Accepted，S-003 L3）

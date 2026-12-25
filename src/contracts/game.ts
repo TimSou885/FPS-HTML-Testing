@@ -1,7 +1,21 @@
+import type { SaveRunState } from './schemas';
+
 export type GameCommand =
   | { type: 'game.start'; seed: number }
   | { type: 'game.pause' }
   | { type: 'game.resume' }
+  /**
+   * 從 `paused` 或 `game-over` 階段重新開始全新一局（S-003）。
+   * - `seed` 可選；未提供時沿用目前 session 的 seed，若提供則須為有限整數，否則回傳 `REJECTED`。
+   * - 僅在 `paused` 或 `game-over` 階段生效，其他階段回傳 `INVALID_STATE`。
+   */
+  | { type: 'game.restart'; seed?: number }
+  /**
+   * 載入已驗證的單局存檔狀態並進入 `playing` 階段（S-003）。
+   * - 核心會重設移動意圖與步長累積，並依 `state` 還原 `tick`、`seed`、玩家狀態、開火冷卻與存活敵人。
+   * - 若 `state` 內有未知的 `enemyId`，回傳 `NOT_FOUND`；若數值不合法，回傳 `REJECTED` 且不破壞既有狀態。
+   */
+  | { type: 'game.load'; state: SaveRunState }
   /**
    * 移動意圖，相對玩家朝向，不是世界座標（S-001，真 3D 第一人稱）。
    * - `x`：左右平移，-1 至 1；正值向右，負值向左。
@@ -113,4 +127,9 @@ export interface GameSession {
   dispatch(command: GameCommand): CommandResult;
   step(deltaMs: number): void;
   snapshot(): GameSnapshot;
+  /**
+   * 匯出目前單局的可存檔狀態（S-003，相容式新增）。
+   * 僅在 `playing` 或 `paused` 階段回傳 `SaveRunState`；`title` 或 `game-over` 回傳 `null`。
+   */
+  exportRunState?(): SaveRunState | null;
 }

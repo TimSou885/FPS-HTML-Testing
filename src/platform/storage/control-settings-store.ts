@@ -14,11 +14,6 @@ import type { StorageAdapter } from './local-save-store';
  * - 儲存不可用、被拒或容量不足時，保留記憶體中的設定並回報失敗，不阻止遊戲。
  */
 
-/** 同分頁內設定變更事件（window）。detail 為最新的 ControlSettings。 */
-export const CONTROL_SETTINGS_EVENT = 'fps-html-testing:control-settings';
-/** 戰鬥 HUD 每幀轉發唯讀 Snapshot 的事件（window）。detail 為 GameSnapshot。 */
-export const SNAPSHOT_EVENT = 'fps-html-testing:snapshot';
-
 export type ControlSettingsWriteResult =
   | { ok: true }
   | { ok: false; reason: 'unavailable' | 'quota' | 'rejected' };
@@ -85,15 +80,4 @@ export function createControlSettingsStore(
       }
     }
   };
-}
-
-/** 廣播設定變更給同分頁的輸入層與 HUD（不依賴模組互相 import）。 */
-export function broadcastControlSettings(settings: ControlSettings, target?: EventTarget | null): void {
-  const t = target ?? (typeof window !== 'undefined' ? window : null);
-  if (!t || typeof CustomEvent === 'undefined') return;
-  try {
-    t.dispatchEvent(new CustomEvent(CONTROL_SETTINGS_EVENT, { detail: settings }));
-  } catch {
-    // 廣播失敗不影響設定本身。
-  }
 }

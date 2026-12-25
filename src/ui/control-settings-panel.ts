@@ -12,9 +12,6 @@ import {
   serializeControlSettings
 } from '../contracts/control-settings';
 
-/** 同分頁內設定變更事件（window）。須與 platform 的 CONTROL_SETTINGS_EVENT 一致。 */
-export const CONTROL_SETTINGS_EVENT = 'fps-html-testing:control-settings';
-
 function readStored(): ControlSettings {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return { ...DEFAULT_CONTROL_SETTINGS };
@@ -33,14 +30,6 @@ function writeStored(settings: ControlSettings): void {
   }
 }
 
-function broadcastControlSettings(settings: ControlSettings, target?: EventTarget | null): void {
-  if (!target || typeof CustomEvent === 'undefined') return;
-  try {
-    target.dispatchEvent(new CustomEvent(CONTROL_SETTINGS_EVENT, { detail: settings }));
-  } catch {
-    // 忽略廣播失敗。
-  }
-}
 import { tWithFallback, type Locale } from './i18n';
 
 /** S-008 鎖定語系鍵的內建備援（ADR-007 §6）。en 缺鍵時絕不回退中文。 */
@@ -101,7 +90,11 @@ export interface ControlSettingsPanelOptions {
     load(): ControlSettings;
     save(settings: ControlSettings): void;
   };
+  /** 設定變更後呼叫（已寫入儲存）。由 createGameMenu 轉交 main.ts 組裝。 */
+  onChange?: (settings: ControlSettings) => void;
 }
+
+let panelInstanceCounter = 0;
 
 export interface ControlSettingsPanel {
   readonly element: HTMLElement;
@@ -120,6 +113,8 @@ export function createControlSettingsPanel(options: ControlSettingsPanelOptions)
   const store = options.storage ?? { load: readStored, save: writeStored };
   let settings: ControlSettings = resolveControlSettings(store.load());
   const cleanups: Array<() => void> = [];
+  panelInstanceCounter += 1;
+  const instanceId = panelInstanceCounter;
 
   const root = doc.createElement('section');
   root.dataset.controlsSettings = 'true';
@@ -131,7 +126,7 @@ export function createControlSettingsPanel(options: ControlSettingsPanelOptions)
 
   const modeLabel = doc.createElement('div');
   modeLabel.dataset.controlsLabel = 'true';
-  modeLabel.id = 'controls-mode-label';
+  modeLabel.id = 'controls-mode-label-' + instanceId;
   root.appendChild(modeLabel);
 
   const modes = doc.createElement('div');
@@ -181,7 +176,7 @@ export function createControlSettingsPanel(options: ControlSettingsPanelOptions)
   sensRow.dataset.controlsSensitivityRow = 'true';
   const slider = doc.createElement('input');
   slider.type = 'range';
-  slider.id = 'controls-sensitivity';
+  slider.id = 'controls-sensitivity-' + instanceId;
   slider.dataset.controlsSensitivity = 'true';
   slider.min = String(CONTROL_SENSITIVITY_MIN);
   slider.max = String(CONTROL_SENSITIVITY_MAX);
@@ -203,7 +198,7 @@ export function createControlSettingsPanel(options: ControlSettingsPanelOptions)
   function commit(next: ControlSettings): void {
     settings = resolveControlSettings(next);
     store.save(settings);
-    broadcastControlSettings(settings, doc.defaultView ?? null);
+    options.onChange?.({ ...settings });
     render();
   }
 

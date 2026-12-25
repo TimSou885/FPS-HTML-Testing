@@ -4,6 +4,7 @@ import {
   type SaveStore
 } from '../contracts/save';
 import type { SaveRunState, SaveV1 } from '../contracts/schemas';
+import type { ControlSettings } from '../contracts/control-settings';
 import { detectLocale, t, type Locale } from './i18n';
 import {
   CONTROL_SETTINGS_PANEL_CSS,
@@ -39,6 +40,8 @@ export interface GameMenuOptions {
   feedbackDurationMs?: number;
   /** 時間來源（測試可注入），預設 () => new Date()。 */
   now?: () => Date;
+  /** S-008：操作設定變更時呼叫（已寫入 controls 鍵）。main.ts 可轉交 input 與 HUD。 */
+  onControlSettingsChange?: (settings: ControlSettings) => void;
 }
 
 export interface GameMenu {
@@ -47,6 +50,8 @@ export interface GameMenu {
   /** 切換語系並立即更新可見文字。 */
   setLocale(locale: Locale): void;
   getLocale(): Locale;
+  /** S-008：目前操作設定面板的設定。 */
+  getControlSettings?(): ControlSettings;
   /** 清除所有 DOM、樣式、事件監聽與計時器。 */
   dispose(): void;
 }
@@ -185,7 +190,11 @@ export function createGameMenu(options: GameMenuOptions): GameMenu {
   pauseCard.appendChild(pauseLoadBtn);
   pauseCard.appendChild(pauseRestartBtn);
   // S-008 操作設定：模式、自動開火與觸控靈敏度，變更立即持久化並廣播。
-  const controlsPanel: ControlSettingsPanel = createControlSettingsPanel({ doc, locale });
+  const controlsPanel: ControlSettingsPanel = createControlSettingsPanel({
+    doc,
+    locale,
+    onChange: (settings) => options.onControlSettingsChange?.(settings)
+  });
   pauseCard.appendChild(controlsPanel.element);
   pauseBackdrop.appendChild(pauseCard);
   cleanups.push(stopPointerPropagation(pauseBackdrop));
@@ -502,6 +511,9 @@ export function createGameMenu(options: GameMenuOptions): GameMenu {
     },
     getLocale(): Locale {
       return locale;
+    },
+    getControlSettings(): ControlSettings {
+      return controlsPanel.getSettings();
     },
     dispose(): void {
       if (disposed) return;

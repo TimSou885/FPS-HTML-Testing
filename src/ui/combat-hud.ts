@@ -29,6 +29,8 @@ export interface CombatHudOptions {
   bossBannerMs?: number;
   /** 補給拾取回饋提示自動隱藏時間（ms），預設 2000（S-007）。 */
   pickupToastMs?: number;
+  /** S-008：初始操作設定；未提供時讀取 controls 鍵。 */
+  controlSettings?: ControlSettings;
 }
 
 export interface CombatHud {
@@ -39,6 +41,8 @@ export interface CombatHud {
   /** 切換語系並立即更新可見文字。 */
   setLocale(locale: Locale): void;
   getLocale(): Locale;
+  /** S-008：同步操作設定，更新 hud.auto_fire 提示。 */
+  setControlSettings?(settings: ControlSettings): void;
   /** 清除所有 DOM、樣式、計時器與事件訂閱。 */
   dispose(): void;
 }
@@ -286,7 +290,9 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
       return resolveControlSettings(null);
     }
   };
-  let controlSettings: ControlSettings = readControls();
+  let controlSettings: ControlSettings = options.controlSettings
+    ? resolveControlSettings(options.controlSettings)
+    : readControls();
   let lastPhase: GameSnapshot['phase'] | null = null;
 
   function renderAutoFire(): void {
@@ -303,33 +309,10 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
     autoFireEl.style.display = 'block';
   }
 
-  const view = doc.defaultView;
-  const onControlsEvent = (event: Event): void => {
+  function setControlSettings(next: ControlSettings): void {
     if (disposed) return;
-    const detail = (event as CustomEvent).detail;
-    controlSettings = detail ? resolveControlSettings(detail) : readControls();
+    controlSettings = resolveControlSettings(next);
     renderAutoFire();
-  };
-  const onControlsStorage = (event: Event): void => {
-    if (disposed) return;
-    const key = (event as StorageEvent).key;
-    if (key === null || key === undefined || key === CONTROL_SETTINGS_STORAGE_KEY) {
-      controlSettings = readControls();
-      renderAutoFire();
-    }
-  };
-  if (view) {
-    view.addEventListener('fps-html-testing:control-settings', onControlsEvent);
-    view.addEventListener('storage', onControlsStorage);
-  }
-
-  function publishSnapshot(snapshot: GameSnapshot): void {
-    if (!view || typeof CustomEvent === 'undefined') return;
-    try {
-      view.dispatchEvent(new CustomEvent('fps-html-testing:snapshot', { detail: snapshot }));
-    } catch {
-      // 轉發失敗不影響 HUD 顯示。
-    }
   }
 
   // S-006 波次狀態列與事件提示：隨戰鬥 HUD 一起掛載與清理，main.ts 不需另外組裝。
@@ -619,7 +602,6 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
       bossHud.update(snapshot);
       lastPhase = snapshot.phase;
       renderAutoFire();
-      publishSnapshot(snapshot);
     },
     notifyEvent,
     setLocale(next: Locale): void {
@@ -633,6 +615,7 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
     getLocale(): Locale {
       return locale;
     },
+    setControlSettings,
     dispose(): void {
       if (disposed) return;
       disposed = true;
@@ -648,10 +631,6 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
       headshotBanner = false;
       snapshotMarkerEnded = false;
       for (const off of unsubscribes.splice(0)) off();
-      if (view) {
-        view.removeEventListener('fps-html-testing:control-settings', onControlsEvent);
-        view.removeEventListener('storage', onControlsStorage);
-      }
       bossHud.dispose();
       waveHud.dispose();
       root.remove();

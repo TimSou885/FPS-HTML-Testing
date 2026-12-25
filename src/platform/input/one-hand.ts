@@ -73,7 +73,7 @@ export class OneHandTracker {
     const outside = this.outsideDeadzone();
     if (outside) this.engaged = true;
     // 仍在死區內：不移動、不轉向。回到死區內：移動歸零、不轉向。
-    const look = outside || (wasEngaged && outside);
+    const look = outside;
     return {
       moveChanged: outside || wasEngaged,
       move: this.vector(),

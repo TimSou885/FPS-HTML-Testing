@@ -26,11 +26,7 @@ import {
 } from '../../contracts/control-settings';
 import type { GameSnapshot } from '../../contracts/game';
 import { OneHandTracker, quickButtonSide, type OneHandResult as OneHandResultLike } from './one-hand';
-import {
-  CONTROL_SETTINGS_EVENT,
-  SNAPSHOT_EVENT,
-  createControlSettingsStore
-} from '../storage/control-settings-store';
+import { createControlSettingsStore } from '../storage/control-settings-store';
 
 export type InputLocale = 'zh-TW' | 'en';
 
@@ -72,7 +68,7 @@ export interface PlayerInput {
   reset(): void;
   /**
    * S-008：餵入最新唯讀 Snapshot，步進自動開火狀態機。
-   * 未由外部呼叫時，會自動接收戰鬥 HUD 每幀轉發的 Snapshot 事件。
+   * 由 main.ts 每幀呼叫（Systems 不使用 window 事件側通道）。
    */
   updateSnapshot?(snapshot: GameSnapshot, deltaMs?: number): void;
   /** S-008：套用操作設定（模式、靈敏度、自動開火）。 */
@@ -138,12 +134,16 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
   let controlSettings: ControlSettings = settingsStore.load();
   const oneHand = new OneHandTracker(options);
   let autoFireState: AutoFireState = INITIAL_AUTO_FIRE_STATE;
+  /** 'auto' 扳機來源目前是否由自動開火按住。 */
+  let autoFireTriggerHeld = false;
+  let lastAutoFireMode: 'semi' | 'auto' | null = null;
   let lastAutoFireAt: number | null = null;
   let lastSnapshotSeen: { tick: number; phase: string; at: number } | null = null;
   let reloadButton: HTMLButtonElement | null = null;
   let switchButton: HTMLButtonElement | null = null;
   let jumpButton: HTMLButtonElement | null = null;
   const twoHandStyles = new Map<HTMLButtonElement, { left: string; right: string; bottom: string }>();
+  let fireTwoHandStyle: { left: string; right: string; bottom: string } | null = null;
 
   const oneHandActive = (): boolean => isOneHandMode(controlSettings.mode);
 
@@ -452,6 +452,7 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
     listen(fireBtn, 'click', ((e: Event) => e.stopPropagation()) as (e: never) => void);
     listen(fireBtn, 'contextmenu', ((e: Event) => e.preventDefault()) as (e: never) => void);
     fireButton = fireBtn;
+    fireTwoHandStyle = { left: fireBtn.style.left ?? '', right: fireBtn.style.right ?? '', bottom: fireBtn.style.bottom ?? '' };
     actionButtons.push(fireBtn);
     layer.appendChild(fireBtn);
 
@@ -571,7 +572,8 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
   }
 
   function releaseAutoFire(): void {
-    if (autoFireState.triggerDown) model.releaseFire('auto');
+    if (autoFireTriggerHeld || autoFireState.triggerDown) model.releaseFire('auto');
+    autoFireTriggerHeld = false;
     autoFireState = INITIAL_AUTO_FIRE_STATE;
     lastAutoFireAt = null;
   }
@@ -591,8 +593,29 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       btn.style.display = hidden ? 'none' : 'flex';
       btn.setAttribute('aria-hidden', hidden ? 'true' : 'false');
     };
-    // 單手模式不顯示手動開火；跳躍與衝刺一併隱藏，避免與側邊快捷鍵或武器 HUD 重疊。
-    hide(fireButton, one);
+    // 單手模式且自動開火開啟時隱藏手動開火；自動開火關閉時顯示鏡像手動開火鈕。
+    // 跳躍與衝刺在單手模式一併隱藏，避免與側邊快捷鍵或武器 HUD 重疊。
+    const showManualFire = one && !controlSettings.autoFireEnabled;
+    hide(fireButton, one && !showManualFire);
+    if (fireButton) {
+      if (!one && fireTwoHandStyle) {
+        fireButton.style.left = fireTwoHandStyle.left;
+        fireButton.style.right = fireTwoHandStyle.right;
+        fireButton.style.bottom = fireTwoHandStyle.bottom;
+      } else if (showManualFire) {
+        if (mode === 'one-hand-left') {
+          // 左手：左側直排，手動開火在切槍上方。
+          fireButton.style.right = 'auto';
+          fireButton.style.left = 'calc(76px + env(safe-area-inset-left, 0px))';
+          fireButton.style.bottom = 'calc(192px + env(safe-area-inset-bottom, 0px))';
+        } else {
+          // 右手：右側直排，手動開火在切槍上方。
+          fireButton.style.left = 'auto';
+          fireButton.style.right = 'calc(12px + env(safe-area-inset-right, 0px))';
+          fireButton.style.bottom = 'calc(144px + env(safe-area-inset-bottom, 0px))';
+        }
+      }
+    }
     hide(jumpButton, one);
     hide(sprintButton, one);
     const side = quickButtonSide(mode);
@@ -657,6 +680,12 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
     lastAutoFireAt = now;
     const weapon = snapshot.player.weapon;
     const enabledNow = model.isEnabled();
+    const fireMode: 'semi' | 'auto' = weapon?.fireMode ?? 'auto';
+    // 武器射擊模式改變（semi ↔ auto）：先釋放自動開火扳機並重置狀態機，再以新武器步進。
+    if (lastAutoFireMode !== null && lastAutoFireMode !== fireMode) {
+      releaseAutoFire();
+    }
+    lastAutoFireMode = fireMode;
     const result = stepAutoFire(autoFireState, {
       deltaMs: delta,
       controlMode: controlSettings.mode,
@@ -665,18 +694,33 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       target: snapshot.crosshairTarget ?? null,
       ammoInMag: weapon?.ammoInMag ?? 0,
       reloading: weapon?.reloading ?? false,
-      ...(weapon?.fireMode ? { fireMode: weapon.fireMode } : {}),
+      fireMode,
       ...(snapshot.fireCooldownMs !== undefined ? { fireCooldownMs: snapshot.fireCooldownMs } : {})
     });
     autoFireState = result.state;
     for (const trigger of result.fire) {
       if (trigger === 'press') {
-        if (weapon?.fireMode === 'semi') model.requestFire();
-        else model.pressFire('auto');
+        if (fireMode === 'semi') {
+          model.requestFire();
+        } else if (enabledNow) {
+          model.pressFire('auto');
+          autoFireTriggerHeld = true;
+        }
       } else if (trigger === 'release') {
         model.releaseFire('auto');
+        autoFireTriggerHeld = false;
       }
       // 'hold'：連發武器由 drain 在扳機按住期間每幀送出 hold。
+    }
+    // 狀態機處於 firing / releasing 但 'auto' 扳機未按住（例如 semi → auto 或重新啟用）：補送 press。
+    if (
+      fireMode === 'auto' &&
+      enabledNow &&
+      (autoFireState.status === 'firing' || autoFireState.status === 'releasing') &&
+      !autoFireTriggerHeld
+    ) {
+      model.pressFire('auto');
+      autoFireTriggerHeld = true;
     }
     if (snapshot.phase !== 'playing') clearOneHandPointer();
   }
@@ -873,21 +917,11 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
     if (doc().visibilityState === 'hidden') resetAll();
   }
 
-  function onSettingsEvent(event: Event): void {
-    const detail = (event as CustomEvent).detail;
-    if (detail) setControlSettings(resolveControlSettings(detail));
-  }
-
   function onStorageEvent(event: Event): void {
     const e = event as StorageEvent;
     if (e.key === null || e.key === CONTROL_SETTINGS_STORAGE_KEY) {
       setControlSettings(settingsStore.load());
     }
-  }
-
-  function onSnapshotEvent(event: Event): void {
-    const detail = (event as CustomEvent).detail as GameSnapshot | undefined;
-    if (detail && typeof detail === 'object') updateSnapshot(detail);
   }
 
   return {
@@ -905,9 +939,7 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       listen(surface, 'pointercancel', onPointerCancel as (e: never) => void);
       listen(surface, 'lostpointercapture', onPointerCancel as (e: never) => void);
       listen(surface, 'wheel', onWheel as (e: never) => void, { passive: false });
-      listen(w, CONTROL_SETTINGS_EVENT, onSettingsEvent);
       listen(w, 'storage', onStorageEvent);
-      listen(w, SNAPSHOT_EVENT, onSnapshotEvent);
       controlSettings = settingsStore.load();
       listen(surface, 'contextmenu', ((e: Event) => e.preventDefault()) as (e: never) => void);
       previousTouchAction = surface.style.touchAction;
@@ -952,6 +984,7 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
     },
     setEnabled(enabled: boolean): void {
       if (!enabled) {
+        releaseAutoFire();
         clearOneHandPointer();
         keyboard.clear();
         sprintKeys.clear();

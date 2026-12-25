@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "gameVersion": "0.3.0",
+  "updatedAt": "2026-12-25T13:00:00.000Z",
+  "player": {
+    "level": 3,
+    "gold": 260
+  },
+  "inventory": [
+    {
+      "itemId": "medkit_small",
+      "quantity": 2
+    }
+  ],
+  "run": {
+    "seed": 6006,
+    "tick": 960,
+    "player": {
+      "x": -2.5,
+      "y": 4.75,
+      "z": 1.6,
+      "facing": 2.1,
+      "pitch": -0.05,
+      "hp": 72,
+      "maxHp": 100
+    },
+    "fireCooldownMs": 40,
+    "enemies": [
+      {
+        "instanceId": "enemy_7",
+        "enemyId": "drone_basic",
+        "x": 8,
+        "y": -3,
+        "z": 0,
+        "hp": 30,
+        "maxHp": 30,
+        "attackCooldownRemainingMs": 600,
+        "spawnPointId": "spawn_east_1"
+      }
+    ],
+    "activeWeaponId": "assault_rifle",
+    "weapons": [
+      {
+        "weaponId": "tactical_pistol",
+        "ammoInMag": 12,
+        "reserveAmmo": 36
+      },
+      {
+        "weaponId": "assault_rifle",
+        "ammoInMag": 18,
+        "reserveAmmo": 90
+      }
+    ],
+    "score": 1250,
+    "combo": 2,
+    "maxCombo": 6,
+    "comboTimerMs": 1800,
+    "playerVz": 0,
+    "grounded": true,
+    "sprinting": false,
+    "wave": {
+      "currentWave": 3,
+      "state": "intermission",
+      "intermissionRemainingMs": 4200,
+      "spawnedCount": 0,
+      "pendingSpawns": [
+        {
+          "enemyId": "drone_basic",
+          "spawnPointId": "spawn_north_1",
+          "zoneId": "zone_north",
+          "delayRemainingMs": 500
+        },
+        {
+          "enemyId": "drone_basic",
+          "delayRemainingMs": 1500
+        }
+      ]
+    }
+  }
+}

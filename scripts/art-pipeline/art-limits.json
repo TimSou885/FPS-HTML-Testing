@@ -1,0 +1,10 @@
+{
+  "hero":        {"triangles": 60000, "drawCalls": 6, "texture": 2048, "bones": 120, "bytes": 15000000},
+  "character":   {"triangles": 25000, "drawCalls": 4, "texture": 2048, "bones": 80,  "bytes": 8000000},
+  "weapon":      {"triangles": 20000, "drawCalls": 4, "texture": 2048, "bones": 30,  "bytes": 6000000},
+  "vehicle":     {"triangles": 40000, "drawCalls": 8, "texture": 2048, "bones": 40,  "bytes": 12000000},
+  "prop":        {"triangles": 6000,  "drawCalls": 2, "texture": 1024, "bones": 20,  "bytes": 3000000},
+  "environment": {"triangles": 20000, "drawCalls": 6, "texture": 2048, "bones": 20,  "bytes": 10000000},
+  "ui":          {"texture": 1024, "bytes": 500000},
+  "image":       {"texture": 4096, "bytes": 5000000}
+}

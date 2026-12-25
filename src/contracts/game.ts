@@ -1,4 +1,23 @@
-import type { SaveRunState } from './schemas';
+import type {
+  ArenaConfig,
+  CoverKind,
+  EnemyArchetype,
+  EnemyAttackState,
+  EnemyVisual,
+  SaveRunState,
+  WavePhase,
+  WavesConfig
+} from './schemas';
+
+export type {
+  ArenaConfig,
+  CoverKind,
+  EnemyArchetype,
+  EnemyAttackState,
+  EnemyVisual,
+  WavePhase,
+  WavesConfig
+} from './schemas';
 
 export type GameCommand =
   | { type: 'game.start'; seed: number }
@@ -148,6 +167,63 @@ export interface EnemySnapshot {
   readonly headHeight?: number;
   /** 可選：最近一次命中的部位（S-004）。 */
   readonly lastHitZone?: HitZone;
+  /** 可選：敵人原型（S-006；未提供時視為 'infantry'）。 */
+  readonly archetype?: EnemyArchetype;
+  /** 可選：敵人名稱的多語系鍵（S-006）。 */
+  readonly nameKey?: string;
+  /** 可選：佔位視覺辨識（S-006；未提供時沿用既有外觀）。 */
+  readonly visual?: EnemyVisual;
+  /** 可選：目前行為狀態（S-006）。 */
+  readonly attackState?: EnemyAttackState;
+}
+
+/** 波次進度（S-006），供 HUD 顯示波次、剩餘敵人數與整備倒數。 */
+export interface WaveSnapshot {
+  /** 目前波次（1 起算）。intermission 時為整備結束後即將開始的波次；cleared 時等於 totalWaves。 */
+  readonly currentWave: number;
+  readonly totalWaves: number;
+  /** 本波剩餘敵人數（存活 + 尚未生成，≥ 0）。整備期間為 0。 */
+  readonly remainingInWave: number;
+  /** 本波敵人總數（≥ 0）。 */
+  readonly totalInWave: number;
+  readonly state: WavePhase;
+  /** 整備剩餘毫秒數（≥ 0）；非 intermission 時為 0。 */
+  readonly intermissionRemainingMs: number;
+  /** 可選：本波標題的多語系鍵。 */
+  readonly titleKey?: string;
+}
+
+/**
+ * 掩體快照（S-006）。軸對齊長方體：x、y 為水平足跡中心，z 為底部高度（核心 z），
+ * width 沿 x、depth 沿 y、height 沿 z。
+ */
+export interface CoverObstacleSnapshot {
+  readonly id: string;
+  readonly kind: CoverKind;
+  readonly zoneId?: string;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly width: number;
+  readonly depth: number;
+  readonly height: number;
+  readonly blocksMovement: boolean;
+  readonly blocksLineOfSight: boolean;
+  readonly blocksProjectiles: boolean;
+  readonly color?: string;
+  readonly accentColor?: string;
+}
+
+/**
+ * 建立遊戲 session 時可注入的 S-006 資料（相容式新增）。
+ * 兩者皆省略時，核心維持 S-004 的單場遭遇，且 snapshot().wave 不提供。
+ * 既有的武器、敵人設定等選項仍由 Gameplay 的 session 選項承載，本介面只新增 S-006 資料。
+ */
+export interface GameSessionOptions {
+  /** 可選：已通過 ArenaConfigSchema 驗證的戰場配置（data/configs/arena.json）。 */
+  readonly arena?: ArenaConfig;
+  /** 可選：已通過 WavesConfigSchema 驗證的波次配置（data/configs/waves.json）。 */
+  readonly waves?: WavesConfig;
 }
 
 export interface GameSnapshot {
@@ -196,6 +272,12 @@ export interface GameSnapshot {
   readonly maxCombo?: number;
   /** 可選：目前準星命中標記（S-004；`null` 或未提供表示不顯示）。 */
   readonly hitmarker?: HitmarkerSnapshot | null;
+  /** 可選：波次進度（S-006；未提供時表示非波次模式，HUD 不顯示波次資訊）。 */
+  readonly wave?: WaveSnapshot;
+  /** 可選：戰場掩體（S-006；未提供時視為沒有掩體）。 */
+  readonly covers?: ReadonlyArray<CoverObstacleSnapshot>;
+  /** 可選：目前戰場 ID（S-006，對應 arena.json 的 id）。 */
+  readonly arenaId?: string;
 }
 
 export interface GameEvents {
@@ -242,6 +324,37 @@ export interface GameEvents {
   };
   'inventory.changed': { itemId: string; quantity: number };
   'game.ended': { result: GameOutcome };
+  /** S-006：一波開始（整備結束或第 1 波開始）。 */
+  'wave.started': {
+    waveNumber: number;
+    totalWaves: number;
+    enemyCount: number;
+    titleKey?: string;
+  };
+  /** S-006：一波的敵人全部被清除。最後一波時 nextWaveNumber 為 null。 */
+  'wave.cleared': {
+    waveNumber: number;
+    totalWaves: number;
+    nextWaveNumber: number | null;
+    intermissionMs: number;
+  };
+  /** S-006：進入波次間整備。 */
+  'wave.intermission': {
+    nextWaveNumber: number;
+    totalWaves: number;
+    remainingMs: number;
+  };
+  /** S-006：一隻敵人生成到場上。座標為核心座標（x、y 水平，z 高度）。 */
+  'enemy.spawned': {
+    instanceId: string;
+    enemyId: string;
+    waveNumber: number;
+    spawnPointId?: string;
+    zoneId?: string;
+    x: number;
+    y: number;
+    z?: number;
+  };
 }
 
 export interface GameSession {

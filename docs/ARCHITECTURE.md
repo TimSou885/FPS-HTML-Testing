@@ -59,7 +59,7 @@ Core → Event → Audio / UI / Effects
 
 ## 存檔與 Migration
 
-- 存檔契約唯一來源為 `src/contracts/schemas/index.ts`（`SaveV1Schema`，相容式可選 `run?: SaveRunStateSchema`；S-004 再以可選欄位擴充 `SaveRunStateSchema`，見 ADR-004）與 `src/contracts/save.ts`（`SaveStore`、`parseSaveJson`、`serializeSave`）。
+- 存檔契約唯一來源為 `src/contracts/schemas/index.ts`（`SaveV1Schema`，相容式可選 `run?: SaveRunStateSchema`；S-004 再以可選欄位擴充 `SaveRunStateSchema`，見 ADR-004；S-006 再以可選 `run.wave` 與 `enemies[].spawnPointId` 擴充，見 ADR-005）與 `src/contracts/save.ts`（`SaveStore`、`parseSaveJson`、`serializeSave`）。
 - 任何存檔結構破壞性變更屬 L3 風險，必須先提交向後相容之 Migration 函式與 `tests/fixtures/saves/` 舊檔回歸測試。
 - 雲端存檔與後端連線目前停用（8 隻編制不含 Backend）。
 
@@ -89,3 +89,19 @@ Core → Event → Audio / UI / Effects
 - [ADR-002：改用 Three.js 0.188.0（真 3D 第一人稱）](./adr/ADR-002-engine-threejs.md)（Status: Accepted，Owner 於 2026-12-25 批准；取代 ADR-001）
 - [ADR-003：本機存檔採相容式擴充 `SaveV1Schema` 與損壞存檔保護契約](./adr/ADR-003-local-save-v1.md)（Status: Accepted，S-003 L3）
 - [ADR-004：S-004 寫實軍事 FPS 契約（雙武器、衝刺跳躍、爆頭連擊與 SaveV1 相容擴充）](./adr/ADR-004-s004-tactical-fps-contracts.md)（Status: Proposed，S-004 L3）
+- [ADR-005：S-006 多波次、敵人類型與多區域掩體戰場契約](./adr/ADR-005-s006-waves-enemies-cover-contracts.md)（Status: Proposed，S-006 L2）
+
+## S-006 資料驅動契約
+
+詳見 ADR-005。座標沿用核心慣例：`x`、`y` 為水平面，`z` 為高度。
+
+| 資料 | 路徑 | Schema | 說明 |
+|---|---|---|---|
+| 敵人類型 | `data/configs/enemies.json`（既有陣列格式） | `EnemiesConfigSchema`／`EnemySchema` | 可選 `archetype`、`behavior`、`height`、`headRadius`、`scoreValue`、`visual`；既有 `drone_basic` 不必修改 |
+| 掩體戰場 | `data/configs/arena.json` | `ArenaConfigSchema` | 戰場範圍、分區、玩家出生點、敵人生成點、AABB 掩體 |
+| 波次 | `data/configs/waves.json` | `WavesConfigSchema` | 連續波次、生成組合、整備時間、`clear_all_waves` |
+
+- 跨檔參照由 `validateWaveReferences(waves, enemies, arena)` 檢查。`arena.json` 與 `waves.json` 在檔案存在時才由 `scripts/validate-data.ts` 驗證。
+- 執行期：`GameSessionOptions` 可選注入 `arena` 與 `waves`；`GameSnapshot` 可選 `wave`、`covers`、`arenaId`；`EnemySnapshot` 可選 `archetype`、`nameKey`、`visual`、`attackState`。
+- 事件：`wave.started`、`wave.cleared`、`wave.intermission`、`enemy.spawned`。
+- 核心 AI 依 `behavior.engagementStyle` 與行為參數行動，不依敵人 `id` 分支，以符合 M2「新增敵人與波次只改 `data/`」。

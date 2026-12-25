@@ -7,6 +7,7 @@ import type {
 import type { EventBus } from '../contracts/runtime/event-bus';
 import { detectLocale, t, type Locale } from './i18n';
 import { createBossHud } from './boss-hud';
+import { TOP_STACK_CSS } from './top-stack';
 import { createWaveHud } from './wave-hud';
 
 export interface CombatHudOptions {
@@ -246,16 +247,25 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
 
   container.appendChild(root);
 
+  // 頂部中央共用直向堆疊：波次 HUD、Boss 血條、Boss 橫幅與補給提示依序排列，避免固定 top 在換行時重疊。
+  const topStack = doc.createElement('div');
+  topStack.dataset.hudTopStack = 'true';
+  const topStackStyle = doc.createElement('style');
+  topStackStyle.dataset.hudStyle = 'top-stack';
+  topStackStyle.textContent = TOP_STACK_CSS;
+  topStack.appendChild(topStackStyle);
+  root.appendChild(topStack);
+
   // S-006 波次狀態列與事件提示：隨戰鬥 HUD 一起掛載與清理，main.ts 不需另外組裝。
   const waveHud = createWaveHud({
-    container: root,
+    container: topStack,
     locale,
     ...(options.wavePromptMs !== undefined ? { promptMs: options.wavePromptMs } : {})
   });
 
   // S-007 Boss 專用血條與補給／Boss 事件提示：隨戰鬥 HUD 一起掛載與清理，main.ts 不需另外組裝。
   const bossHud = createBossHud({
-    container: root,
+    container: topStack,
     locale,
     ...(options.bossBannerMs !== undefined ? { bossBannerMs: options.bossBannerMs } : {}),
     ...(options.pickupToastMs !== undefined ? { pickupToastMs: options.pickupToastMs } : {})

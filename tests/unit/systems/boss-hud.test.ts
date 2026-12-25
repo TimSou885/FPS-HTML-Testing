@@ -63,6 +63,7 @@ function setup(
     ...(options.pickupToastMs !== undefined ? { pickupToastMs: options.pickupToastMs } : {})
   });
   const root = container.find((el) => el.dataset.hud === 'combat') as FakeElement;
+  const stack = container.find((el) => el.dataset.hudTopStack === 'true') as FakeElement;
   const bossBar = container.find((el) => el.dataset.hudBoss === 'true') as FakeElement;
   const bossName = container.find((el) => el.dataset.hudBossName === 'true') as FakeElement;
   const bossPhase = container.find((el) => el.dataset.hudBossPhase === 'true') as FakeElement;
@@ -75,6 +76,7 @@ function setup(
   return {
     container,
     root,
+    stack,
     hud,
     bossBar,
     bossName,
@@ -94,23 +96,23 @@ afterEach(() => {
 
 describe('S-007 Boss 專用血條與補給／Boss 事件 HUD', () => {
   it('snapshot.boss 為 undefined 或 null 時乾淨隱藏，切回 title 亦隱藏', () => {
-    const { hud, root, bossBar } = setup();
+    const { hud, stack, bossBar } = setup();
 
     hud.update(makeSnapshot());
     expect(bossBar.style.display).toBe('none');
-    expect(root.dataset.hasBoss).toBeUndefined();
+    expect(stack.dataset.hasBoss).toBeUndefined();
 
     hud.update(makeSnapshot({ boss: null }));
     expect(bossBar.style.display).toBe('none');
-    expect(root.dataset.hasBoss).toBeUndefined();
+    expect(stack.dataset.hasBoss).toBeUndefined();
 
     hud.update(makeSnapshot({ boss: makeBoss() }));
     expect(bossBar.style.display).toBe('flex');
-    expect(root.dataset.hasBoss).toBe('true');
+    expect(stack.dataset.hasBoss).toBe('true');
 
     hud.update(makeSnapshot({ phase: 'title', boss: makeBoss() }));
     expect(bossBar.style.display).toBe('none');
-    expect(root.dataset.hasBoss).toBeUndefined();
+    expect(stack.dataset.hasBoss).toBeUndefined();
 
     hud.dispose();
   });
@@ -350,5 +352,97 @@ describe('S-007 Boss 專用血條與補給／Boss 事件 HUD', () => {
     });
     vi.advanceTimersByTime(5000);
     expect(container.children.length).toBe(0);
+  });
+});
+
+describe('S-007 Round 1：頂部共用堆疊與 en 未知 key', () => {
+  it('createCombatHud 將波次、Boss 血條、Boss 橫幅與補給提示放入同一個直向 flex 堆疊', () => {
+    const { hud, stack, container } = setup({ locale: 'en' });
+    expect(stack).toBeTruthy();
+    const order = stack.children
+      .map((el) => {
+        if (el.dataset.hudWave === 'true') return 'wave';
+        if (el.dataset.hudWavePrompt === 'true') return 'wave-prompt';
+        if (el.dataset.hudBoss === 'true') return 'boss';
+        if (el.dataset.hudBossBanner === 'true') return 'boss-banner';
+        if (el.dataset.hudPickupToast === 'true') return 'pickup';
+        return null;
+      })
+      .filter((name) => name !== null);
+    expect(order).toEqual(['wave', 'wave-prompt', 'boss', 'boss-banner', 'pickup']);
+
+    const style = stack.children.find((el) => el.dataset.hudStyle === 'top-stack');
+    expect(style?.textContent).toContain('flex-direction:column');
+    expect(style?.textContent).toContain('[data-hud-top-stack="true"]>[data-hud-boss="true"]');
+    expect(style?.textContent).toContain('position:relative');
+    expect(style?.textContent).toContain('top:auto');
+
+    hud.update(makeSnapshot({ boss: makeBoss(), wave: makeWave() }));
+    hud.notifyEvent('boss.phase_changed', {
+      instanceId: 'enemy_boss_1',
+      enemyId: 'boss_juggernaut',
+      previousPhaseIndex: 0,
+      phaseIndex: 1,
+      totalPhases: 2,
+      hp: 180,
+      maxHp: 600,
+      phaseNameKey: 'boss.phase_enraged',
+      enraged: true
+    });
+    hud.notifyEvent('pickup.collected', {
+      instanceId: 'pickup_1',
+      pickupId: 'medkit',
+      kind: 'medkit',
+      hpRestored: 35
+    });
+    const bossBar = container.find((el) => el.dataset.hudBoss === 'true') as FakeElement;
+    const banner = container.find((el) => el.dataset.hudBossBanner === 'true') as FakeElement;
+    const toast = container.find((el) => el.dataset.hudPickupToast === 'true') as FakeElement;
+    const wave = container.find((el) => el.dataset.hudWave === 'true') as FakeElement;
+    expect(wave.style.display).toBe('flex');
+    expect(bossBar.style.display).toBe('flex');
+    expect(banner.style.display).toBe('block');
+    expect(toast.style.display).toBe('block');
+
+    hud.update(makeSnapshot({ boss: null, wave: makeWave() }));
+    expect(bossBar.style.display).toBe('none');
+    hud.dispose();
+  });
+
+  it('獨立掛載 createWaveHud／createBossHud 時不依賴共用堆疊，仍可顯示與清理', async () => {
+    const { createWaveHud, createBossHud } = await import('../../../src/ui');
+    const doc = new FakeDocument();
+    const container = doc.createElement('div');
+    doc.body.appendChild(container);
+    const waveHud = createWaveHud({ container: container as unknown as HTMLElement, locale: 'en' });
+    const bossHud = createBossHud({ container: container as unknown as HTMLElement, locale: 'en' });
+    waveHud.update(makeSnapshot({ wave: makeWave() }));
+    bossHud.update(makeSnapshot({ boss: makeBoss() }));
+    const wave = container.find((el) => el.dataset.hudWave === 'true') as FakeElement;
+    const boss = container.find((el) => el.dataset.hudBoss === 'true') as FakeElement;
+    expect(wave.style.display).toBe('flex');
+    expect(boss.style.display).toBe('flex');
+    expect(container.find((el) => el.dataset.hudTopStack === 'true')).toBeNull();
+    bossHud.dispose();
+    waveHud.dispose();
+    expect(container.children.length).toBe(0);
+  });
+
+  it('locale === en 且 key 未知時回傳原 key，不回退中文', async () => {
+    const { t, tWithFallback, S007_FALLBACK_MESSAGES, WAVE_FALLBACK_MESSAGES } = await import('../../../src/ui');
+    const unknown = 'hud.unknown_round1_key';
+    const viaFallback = tWithFallback('en', unknown, S007_FALLBACK_MESSAGES);
+    const viaWave = tWithFallback('en', unknown, WAVE_FALLBACK_MESSAGES);
+    const viaT = t('en', unknown);
+    expect(viaFallback).toBe(unknown);
+    expect(viaWave).toBe(unknown);
+    expect(viaT).toBe(unknown);
+    for (const value of [viaFallback, viaWave, viaT]) {
+      expect(value).not.toMatch(/[\u3400-\u9FFF]/);
+    }
+    // 已知 en 備援仍使用英文，不回中文。
+    expect(tWithFallback('en', 'hud.boss_enraged', S007_FALLBACK_MESSAGES)).toBe(
+      S007_FALLBACK_MESSAGES.en['hud.boss_enraged']
+    );
   });
 });

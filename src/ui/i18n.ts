@@ -67,20 +67,34 @@ export function detectLocale(language?: string): Locale {
   return raw.toLowerCase().startsWith('en') ? 'en' : 'zh-TW';
 }
 
-/** 依語系讀取文案 key；缺字時依序回退 zh-TW 與原 key。 */
-export function t(locale: Locale, key: string): string {
-  return MESSAGES[locale]?.[key] ?? MESSAGES['zh-TW'][key] ?? key;
-}
-
-function lookup(locale: Locale, key: string): string | undefined {
-  const value = MESSAGES[locale]?.[key] ?? MESSAGES['zh-TW'][key];
-  // 空字串視為缺字。
+function nonEmpty(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value : undefined;
 }
 
+/** 依語系讀取文案 key。zh-TW 缺字時回退原 key；en 缺字時不回退中文，直接回傳原 key。 */
+export function t(locale: Locale, key: string): string {
+  const own = nonEmpty(MESSAGES[locale]?.[key]);
+  if (own !== undefined) return own;
+  if (locale !== 'en') {
+    const zh = nonEmpty(MESSAGES['zh-TW'][key]);
+    if (zh !== undefined) return zh;
+  }
+  return key;
+}
+
+function lookup(locale: Locale, key: string): string | undefined {
+  const own = nonEmpty(MESSAGES[locale]?.[key]);
+  if (own !== undefined) return own;
+  // en 不得回退到 zh-TW，避免英文介面出現中文。
+  if (locale === 'en') return undefined;
+  return nonEmpty(MESSAGES['zh-TW'][key]);
+}
+
 /**
- * 讀取文案並在 locale 檔缺少 key 時使用內建備援（先目前語系，再 zh-TW），
- * 若仍無對應鍵則回傳空字串，避免畫面露出原始 key。若 locale 檔已有該 key，一律以 locale 檔為準。
+ * 讀取文案並在 locale 檔缺少 key 時使用內建備援。
+ * zh-TW：locale 檔 → 目前語系備援 → zh-TW 備援 → 空字串（避免露出原始 key）。
+ * en：locale 檔的 en 文案 → en 備援 → 原 key（絕不回退中文）。
+ * 若 locale 檔已有該 key，一律以 locale 檔為準。
  */
 export function tWithFallback(
   locale: Locale,
@@ -89,8 +103,11 @@ export function tWithFallback(
 ): string {
   const fromLocale = lookup(locale, key);
   if (fromLocale !== undefined) return fromLocale;
-  const fallback = fallbacks[locale]?.[key] ?? fallbacks['zh-TW'][key];
-  if (fallback !== undefined) return fallback;
+  const ownFallback = nonEmpty(fallbacks[locale]?.[key]);
+  if (ownFallback !== undefined) return ownFallback;
+  if (locale === 'en') return key;
+  const zhFallback = nonEmpty(fallbacks['zh-TW'][key]);
+  if (zhFallback !== undefined) return zhFallback;
   return '';
 }
 

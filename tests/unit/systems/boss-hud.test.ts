@@ -440,9 +440,10 @@ describe('S-007 Round 1：頂部共用堆疊與 en 未知 key', () => {
     for (const value of [viaFallback, viaWave, viaT]) {
       expect(value).not.toMatch(/[\u3400-\u9FFF]/);
     }
-    // 已知 en 備援仍使用英文，不回中文。
-    expect(tWithFallback('en', 'hud.boss_enraged', S007_FALLBACK_MESSAGES)).toBe(
-      S007_FALLBACK_MESSAGES.en['hud.boss_enraged']
-    );
+    // Content 已合入 data/locales/en.json，已知 key 以正式英文文案為準。
+    expect(tWithFallback('en', 'hud.boss_enraged', S007_FALLBACK_MESSAGES)).toBe('Boss enraged');
+    // 內建備援只在 locale 檔缺 key 時使用，且必須是英文。
+    expect(S007_FALLBACK_MESSAGES.en['hud.boss_enraged']).toMatch(/^[\x20-\x7E]+$/);
+    expect(S007_FALLBACK_MESSAGES.en['hud.boss_enraged']).not.toMatch(/[\u3400-\u9FFF]/);
   });
 });

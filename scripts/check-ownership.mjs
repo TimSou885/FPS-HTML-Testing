@@ -15,11 +15,18 @@ const rules = {
     'tests/unit/systems/', 'tests/fixtures/saves/'
   ],
   content: ['data/', 'tools/content/'],
-  art: ['assets/', 'tools/assets/', 'docs/ART_GUIDE.md', 'docs/ASSET_LICENSES.md'],
+  // S-005：Art Director（v5.1，只管美術）。assets/art-reports/ 由 assets/ 涵蓋。
+  art: [
+    'assets/', 'tools/assets/', 'scripts/art-pipeline/',
+    'docs/ART_GUIDE.md', 'docs/ASSET_LICENSES.md',
+    'docs/quality/ART_GUIDE.md', 'specs/art/'
+  ],
   // S-005：Audio Director。音訊 specs 實際位於 assets/specs/（scripts/audio-pipeline 讀寫），
   // specs/audio/ 依 onboarding 需求一併授權。
+  // assets/raw/ 依管線實際寫入位置拆分：audio 只用 audio/、audio-out/、audition/ 三個子目錄。
   audio: [
-    'assets/audio/', 'assets/audio-reports/', 'assets/raw/', 'assets/specs/',
+    'assets/audio/', 'assets/audio-reports/', 'assets/specs/',
+    'assets/raw/audio/', 'assets/raw/audio-out/', 'assets/raw/audition/',
     'scripts/audio-pipeline/',
     'docs/quality/AUDIO_GUIDE.md', 'docs/quality/AUDIO_QUALITY.md',
     'specs/audio/'
@@ -30,9 +37,14 @@ const rules = {
 };
 
 // 從角色的允許範圍中排除的路徑（優先於 rules）。
-// art 仍擁有 assets/ 其他子目錄與 assets/manifest.json；音訊專用目錄只屬 audio。
+// art 仍擁有 assets/ 其他子目錄（含 assets/manifest.json、assets/art-reports/）
+// 與 assets/raw/ 中非音訊的部分；音訊專用目錄只屬 audio。
+// assets/specs/ 不排除：verify-audio.mjs 會跳過 type 不是 audio 的 spec，代表此目錄可能共用。
 const excluded = {
-  art: ['assets/audio/', 'assets/audio-reports/', 'assets/raw/', 'assets/specs/']
+  art: [
+    'assets/audio/', 'assets/audio-reports/',
+    'assets/raw/audio/', 'assets/raw/audio-out/', 'assets/raw/audition/'
+  ]
 };
 
 const matches = (file, rule) => rule.endsWith('/') ? file.startsWith(rule) : file === rule;

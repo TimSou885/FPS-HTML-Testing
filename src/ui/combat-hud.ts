@@ -113,6 +113,13 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
   let hitTimer: ReturnType<typeof setTimeout> | null = null;
   let damageTimer: ReturnType<typeof setTimeout> | null = null;
   let eventHitKind: HitmarkerKind | null = null;
+  /**
+   * 本次命中是否為爆頭。擊殺時 snapshot.hitmarker.kind 為 'kill'，
+   * 準星維持擊殺標記，但爆頭提示仍須顯示，直到標記結束或下一次非爆頭命中。
+   */
+  let headshotBanner = false;
+  /** snapshot 明確表示命中標記已結束；此時不因事件閃爍殘留而繼續顯示爆頭提示。 */
+  let snapshotMarkerEnded = false;
   const unsubscribes: Array<() => void> = [];
 
   const root = doc.createElement('div');
@@ -247,7 +254,7 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
     hitmarkerEl.dataset.active = 'true';
     hitmarkerEl.dataset.kind = kind;
 
-    if (kind === 'headshot') {
+    if ((kind === 'headshot' && !snapshotMarkerEnded) || headshotBanner) {
       headshotEl.textContent = `★ ${t(locale, 'hud.headshot')}`;
       headshotEl.style.display = 'block';
     } else {
@@ -264,6 +271,30 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
     return eventHitKind;
   }
 
+  /**
+   * 依 snapshot.hitmarker 同步爆頭提示狀態。
+   * - 標記結束（null、remainingMs <= 0，或明確為 undefined）→ 清除。
+   * - kind === 'hit' → 普通命中，清除。
+   * - kind === 'headshot' → 設定。
+   * - kind === 'kill' → 保留事件記錄的爆頭狀態。
+   * 省略 hitmarker 欄位的舊版 snapshot 不影響事件驅動的狀態。
+   */
+  function syncHeadshotBanner(snapshot: GameSnapshot): void {
+    if (!('hitmarker' in snapshot)) return;
+    const hm = snapshot.hitmarker;
+    if (!hm || !(hm.remainingMs > 0)) {
+      headshotBanner = false;
+      snapshotMarkerEnded = true;
+      return;
+    }
+    snapshotMarkerEnded = false;
+    if (hm.kind === 'hit') {
+      headshotBanner = false;
+    } else if (hm.kind === 'headshot') {
+      headshotBanner = true;
+    }
+  }
+
   function triggerHitFlash(kind: HitmarkerKind = 'hit'): void {
     if (disposed) return;
     // 若同幀已有爆頭提示，不被普通命中降級
@@ -278,7 +309,10 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
       hitTimer = null;
       eventHitKind = null;
       if (!disposed) {
-        applyHitmarkerVisual(resolveEffectiveHitmarker(lastSnapshot));
+        const effective = resolveEffectiveHitmarker(lastSnapshot);
+        // 事件閃爍結束且沒有仍有效的 snapshot 標記時，爆頭提示一併結束。
+        if (!effective) headshotBanner = false;
+        applyHitmarkerVisual(effective);
       }
     }, hitFlashMs);
   }
@@ -386,6 +420,7 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
 
     renderScore(snapshot);
     renderWeapon(snapshot.player.weapon);
+    syncHeadshotBanner(snapshot);
     applyHitmarkerVisual(resolveEffectiveHitmarker(snapshot));
 
     if (snapshot.phase === 'game-over' && (snapshot.outcome === 'won' || snapshot.outcome === 'lost')) {
@@ -410,6 +445,13 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
       const fired = payload as GameEvents['player.fired'];
       if (fired.hit) {
         const isHeadshot = fired.headshot === true || fired.hitZone === 'head';
+        snapshotMarkerEnded = false;
+        if (isHeadshot) {
+          headshotBanner = true;
+        } else if (fired.headshot === false || fired.hitZone === 'body') {
+          // 明確的非爆頭命中才清除；未帶 headshot／hitZone 的舊版事件不覆蓋同一次射擊的爆頭事件。
+          headshotBanner = false;
+        }
         triggerHitFlash(isHeadshot ? 'headshot' : 'hit');
       }
       return;
@@ -418,12 +460,16 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
       const dmg = payload as GameEvents['enemy.damaged'];
       const isHeadshot =
         dmg.headshot === true || dmg.critical === true || dmg.hitZone === 'head';
+      headshotBanner = isHeadshot;
+      snapshotMarkerEnded = false;
       triggerHitFlash(isHeadshot ? 'headshot' : 'hit');
       return;
     }
     if (type === 'enemy.defeated') {
       const defeated = payload as GameEvents['enemy.defeated'];
       const isHeadshot = defeated.headshot === true || defeated.hitZone === 'head';
+      headshotBanner = isHeadshot;
+      snapshotMarkerEnded = false;
       triggerHitFlash(isHeadshot ? 'headshot' : 'kill');
       return;
     }
@@ -472,6 +518,8 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
         damageTimer = null;
       }
       eventHitKind = null;
+      headshotBanner = false;
+      snapshotMarkerEnded = false;
       for (const off of unsubscribes.splice(0)) off();
       root.remove();
       lastSnapshot = null;

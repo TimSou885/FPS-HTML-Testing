@@ -942,3 +942,23 @@ export type WeaponFireMode = z.infer<typeof WeaponFireModeSchema>;
 export type WeaponConfig = z.infer<typeof WeaponConfigSchema>;
 export type WeaponsConfig = z.infer<typeof WeaponsConfigSchema>;
 export type HitZone = z.infer<typeof HitZoneSchema>;
+
+/** 操作模式（S-008，ADR-007）。 */
+export const ControlModeSchema = z.enum(['two-hand', 'one-hand-right', 'one-hand-left']);
+
+/**
+ * 持久化的操作設定（S-008，ADR-007），存放於 localStorage 鍵 `fps_html_testing.controls.v1`。
+ * 不屬於 SaveV1：操作偏好是裝置設定，讀檔不會改變它。
+ * 所有欄位可選；省略時的預設值為 mode `two-hand`、sensitivityMultiplier 1、autoFireEnabled true。
+ * 執行期寬鬆解析請用 `resolveControlSettings`（不依賴 Zod）。
+ */
+export const ControlSettingsSchema = z.strictObject({
+  version: z.literal(1).optional(),
+  mode: ControlModeSchema.optional(),
+  /** 觸控靈敏度倍率，範圍 [0.5, 2]。 */
+  sensitivityMultiplier: z.number().finite().min(0.5).max(2).optional(),
+  autoFireEnabled: z.boolean().optional()
+});
+
+export type ControlModeSetting = z.infer<typeof ControlModeSchema>;
+export type ControlSettingsData = z.infer<typeof ControlSettingsSchema>;

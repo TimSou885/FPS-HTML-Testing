@@ -91,6 +91,7 @@ Core → Event → Audio / UI / Effects
 - [ADR-004：S-004 寫實軍事 FPS 契約（雙武器、衝刺跳躍、爆頭連擊與 SaveV1 相容擴充）](./adr/ADR-004-s004-tactical-fps-contracts.md)（Status: Proposed，S-004 L3）
 - [ADR-005：S-006 多波次、敵人類型與多區域掩體戰場契約](./adr/ADR-005-s006-waves-enemies-cover-contracts.md)（Status: Proposed，S-006 L2）
 - [ADR-006：S-007 醫療包與彈藥補給拾取＋關底重裝 Boss 契約](./adr/ADR-006-s007-pickups-boss-contracts.md)（Status: Proposed，S-007）
+- [ADR-007：S-008 手機單手控制模式契約](./adr/ADR-007-s008-mobile-one-handed-contracts.md)（Status: Proposed，S-008）
 
 ## S-006 資料驅動契約
 
@@ -122,3 +123,14 @@ Core → Event → Audio / UI / Effects
 - 事件：`pickup.spawned`、`pickup.collected`、`pickup.expired`、`boss.appeared`、`boss.phase_changed`、`boss.defeated`。
 - 存檔：可選 `run.pickups`、`run.pickupDropState`。Boss 階段由 HP 推導，不存 `phaseIndex`。
 - 掉落由 `(seed, 敵人 instanceId)` 純函數推導，不消耗戰鬥亂數串流。
+
+## S-008 手機單手控制模式契約
+
+詳見 ADR-007。全部為相容式新增，不新增 `GameCommand`，不修改 `data/`。
+
+- 操作模式：`CONTROL_MODES` = `two-hand`（預設）、`one-hand-right`、`one-hand-left`。`ControlSettings`（模式、靈敏度倍率 [0.5, 2]、自動開火開關）存於獨立 localStorage 鍵 `fps_html_testing.controls.v1`，由 `ControlSettingsSchema` 驗證，執行期以不依賴 Zod 的 `resolveControlSettings` 寬鬆解析。
+- 存檔：不加入 `SaveV1Schema`。操作偏好是裝置設定，讀檔不應覆蓋它；舊存檔照舊可讀。
+- 快照：可選 `GameSnapshot.crosshairTarget`（`CrosshairTargetSnapshot | null`），唯讀、純推導、不消耗亂數。未提供或 `null` 時輸入層視為沒有目標。
+- 自動開火：`DEFAULT_AUTO_FIRE_CONFIG`（`acquireDelayMs` 80、`releaseDelayMs` 100、`aimConeRad` 0.035）與參考狀態機 `stepAutoFire`。只在單手模式、開啟自動開火且 `playing` 時作用，只送既有 `player.fire`。
+- 輸入：單手滑動映射為既有 `player.move`／`player.look`；換彈與切槍按鈕送 `player.reload`／`player.switchWeapon`，左手模式水平鏡像。
+- 語系：鎖定 8 個純標籤鍵（`settings.controls*` 與 `hud.auto_fire`）。

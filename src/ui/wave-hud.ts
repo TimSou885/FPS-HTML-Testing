@@ -1,5 +1,5 @@
 import type { GameEvents, GameSnapshot, WaveSnapshot } from '../contracts/game';
-import { formatMessage, t, tWithFallback, type Locale } from './i18n';
+import { formatMessage, S007_FALLBACK_MESSAGES, tWithFallback, type Locale } from './i18n';
 
 export interface WaveHudOptions {
   /** 掛載波次 HUD 的容器（通常是戰鬥 HUD 的根節點）。 */
@@ -219,8 +219,8 @@ export function createWaveHud(options: WaveHudOptions): WaveHud {
     }
 
     const titleKey = wave.titleKey;
-    const title = typeof titleKey === 'string' && titleKey !== '' ? t(locale, titleKey) : titleKey;
-    if (typeof title === 'string' && title !== titleKey) {
+    const title = typeof titleKey === 'string' && titleKey !== '' ? tWithFallback(locale, titleKey, S007_FALLBACK_MESSAGES) : '';
+    if (title !== '') {
       titleEl.textContent = title;
       titleEl.style.display = 'block';
     } else {

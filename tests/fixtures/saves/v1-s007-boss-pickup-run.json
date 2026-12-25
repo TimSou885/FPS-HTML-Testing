@@ -1,0 +1,103 @@
+{
+  "schemaVersion": 1,
+  "gameVersion": "0.4.0",
+  "updatedAt": "2026-12-25T15:00:00.000Z",
+  "player": {
+    "level": 4,
+    "gold": 520
+  },
+  "inventory": [
+    {
+      "itemId": "medkit_small",
+      "quantity": 2
+    }
+  ],
+  "run": {
+    "seed": 7007,
+    "tick": 1840,
+    "player": {
+      "x": -4.25,
+      "y": 6.5,
+      "z": 1.6,
+      "facing": 1.57,
+      "pitch": 0.04,
+      "hp": 64,
+      "maxHp": 100
+    },
+    "fireCooldownMs": 0,
+    "enemies": [
+      {
+        "instanceId": "enemy_boss_1",
+        "enemyId": "boss_juggernaut",
+        "x": 0,
+        "y": -12,
+        "z": 0,
+        "hp": 240,
+        "maxHp": 600,
+        "attackCooldownRemainingMs": 420,
+        "spawnPointId": "spawn_north_boss"
+      }
+    ],
+    "activeWeaponId": "assault_rifle",
+    "weapons": [
+      {
+        "weaponId": "tactical_pistol",
+        "ammoInMag": 10,
+        "reserveAmmo": 24
+      },
+      {
+        "weaponId": "assault_rifle",
+        "ammoInMag": 14,
+        "reserveAmmo": 60
+      }
+    ],
+    "score": 4850,
+    "combo": 4,
+    "maxCombo": 9,
+    "comboTimerMs": 2100,
+    "playerVz": 0,
+    "grounded": true,
+    "sprinting": false,
+    "wave": {
+      "currentWave": 5,
+      "state": "active",
+      "intermissionRemainingMs": 0,
+      "spawnedCount": 1,
+      "pendingSpawns": []
+    },
+    "pickups": [
+      {
+        "instanceId": "pickup_3",
+        "pickupId": "medkit",
+        "kind": "medkit",
+        "x": 3.5,
+        "y": -2,
+        "z": 0,
+        "remainingLifetimeMs": 14500,
+        "source": "enemy_drop",
+        "sourceInstanceId": "enemy_12"
+      },
+      {
+        "instanceId": "pickup_4",
+        "pickupId": "ammo_pack",
+        "kind": "ammo_pack",
+        "x": -6,
+        "y": 1.5,
+        "z": 0,
+        "remainingLifetimeMs": 28000,
+        "source": "supply_point",
+        "supplyPointId": "supply_mid_west"
+      }
+    ],
+    "pickupDropState": {
+      "killsSinceLastDrop": 2,
+      "nextPickupSeq": 5,
+      "spawnedSupplyWaves": [
+        2,
+        3,
+        4,
+        5
+      ]
+    }
+  }
+}

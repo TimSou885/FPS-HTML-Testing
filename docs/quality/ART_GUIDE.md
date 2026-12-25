@@ -1,17 +1,17 @@
 # 美術指南
 
-狀態：DRAFT（待 Owner 拍板）
+狀態：LOCKED（Owner Chin Hou 於 2026-12-25 21:32 Asia/Macau 拍板）
 
 > 維護：Art Director。更新：2026-12-25（Asia/Macau）。
-> 本文件是 S-005 正式視覺方向的**唯一權威規格**。色票、燈光、材質、比例與預算在 Owner 拍板前都是提案，不得標為已核准。
-> **Art-only 範圍**：本文件只管視覺（模型、材質、貼圖、燈光、場景、UI 圖像）。音效、SFX、BGM 與語音只屬 Audio Director，規格見 `docs/quality/AUDIO_GUIDE.md`（該檔尚未合入 `origin/dev`；本文件不重複任何音訊規格）。
+> 本文件是 S-005 正式視覺方向的**唯一權威規格**。Owner 已鎖定下方四項方向決定。個別代表資產仍須依驗收流程另行核准，方向鎖定不等於資產核准。
+> **Art-only 範圍**：本文件只管視覺（模型、材質、貼圖、燈光、場景、UI 圖像）。音效、SFX、BGM 與語音只屬 Audio Director，規格見 `docs/quality/AUDIO_GUIDE.md`。本文件不重複任何音訊規格。
 > S-001／S-002 的佔位歷史保留在 `docs/ART_GUIDE.md`。
 
 ## 專案
 - 遊戲與視角：寫實軍事戰術 FPS，真 3D 第一人稱（Three.js 0.188.0，WebGL 2）。視線高度 1.6 m。
 - 引擎與目標裝置：Three.js 0.188.0；桌面瀏覽器與手機瀏覽器。
 - 發行平台：HTML5 Web（Cloudflare Pages），商業發行。首屏 JS、CSS、HTML 與 boot 資產合計 ≤ 5 MiB。
-- 參考圖與要學習的特徵：3–5 張參考圖 **待 Owner 拍板時提供或確認沿用本色票方向**。參考圖只用來描述特徵，不複製角色、標誌或可辨識的設計。
+- 參考圖與要學習的特徵：Owner 決定不另貼參考圖，沿用本文件色票與「Three.js 版 Call of Duty」方向。參考只用來描述特徵，不複製角色、標誌或可辨識的設計。
 
 ## 北極星定位
 - Owner 指定的北極星：**「Three.js 版 Call of Duty」**。
@@ -41,7 +41,7 @@
 
 ## 色板與燈光
 
-### 色票（提案，待 Owner 拍板）
+### 色票（Owner 已鎖定沿用本提案）
 
 | 用途 | 名稱 | Hex | 使用限制 |
 |---|---|---|---|
@@ -54,7 +54,7 @@
 | 聚合物握把、護木 | 深炭 | `#2B2E31` | 武器聚合物件與敵人主色 |
 | 敵人戰術服 | 深炭灰 | `#2B2E31` | 敵人主色，明度明顯低於混凝土與沙袋 |
 | 敵人迷彩第二色 | 暗橄欖炭 | `#3B3F33` | 斑塊，仍須比場景暗 |
-| 敵人高辨識強調色（護目鏡／面罩） | 亮琥珀反光 | `#FFC247` | 爆頭目標區標記；可加少量 emissive。備選淺青 `#8FE3E8`，兩者只選其一，待 Owner 拍板 |
+| 敵人高辨識強調色（護目鏡／面罩） | 亮琥珀反光 | `#FFC247` | 爆頭目標區標記；可加少量 emissive。Owner 已鎖定此色 |
 | UI 戰術底 | 墨黑 | `#0E1114`，不透明度 0.70–0.80 | 半透明，不遮中央視野 |
 | UI 準星主體 | 亮白 | `#F2F4F5` | 配 1 px 深色外框 `rgba(0,0,0,0.85)` |
 | UI 重點、命中 | 琥珀 | `#F2B233` | 數值與狀態提示 |
@@ -84,11 +84,10 @@
 - 玩家視線高度 1.6 m（現有 `EYE_HEIGHT`）。
 - 第一人稱武器視距 0.3–0.8 m。武器放在畫面右下，約佔右下 25–35%，不遮中央準星。
 - 敵人交戰視距 5–30 m。
-- 人形敵人外觀高度約 1.8 m；水平半徑對齊 `EnemySnapshot.radius`。爆頭判定由 S-004 定義，外觀頭部須與判定區一致。
+- 人形敵人標準身高 **1.75–1.80 m**；水平半徑對齊 `EnemySnapshot.radius`。爆頭判定由 S-004 定義，外觀頭部須與判定區一致。
 - 掩體：半身掩體約 1.0–1.2 m，全身掩體 ≥ 1.8 m。
-- 待 Owner 拍板：
-  - 第一人稱是**純武器**，還是**帶戰術手套的手臂**。
-  - 敵人是**帶骨架動畫的寫實人形士兵**，還是**裝甲無人機／戰術靶機**。
+- 第一人稱：**帶戰術手套的手臂＋武器**。手臂與手套屬第一人稱視角模型，與武器一起計入該武器的面數與體積門檻。
+- 敵人：**帶骨架動畫的現代戰術士兵**。
 
 ## 材質與貼圖標準（PBR）
 - 交付格式：glTF 2.0／`.glb`。幾何壓縮可用 Draco 或 Meshopt；貼圖優先 WebP 或 PNG。KTX2 可省顯存，但要帶轉碼器，列為後續評估，Phase 1 不引入。解碼器體積計入 boot。
@@ -118,8 +117,9 @@
 
 ## 技術標準
 - 單位：公尺。座標：Y 軸向上，正面朝 +Z。
-- 骨架與命名：人形敵人才需要骨架；骨骼數不超過 `art-limits.json` 的 character 上限 80，本專案目標 ≤ 40。資產 ID 用小寫英數與底線，例如 `weapon_assault_rifle`。成品路徑須符合 `assets/<kind>/<group>/<name>.<ext>`，`kind` 為 `sprites`、`models` 或 `audio`。
-- 動畫 fps：30。動畫事件秒數須從實際動畫量得，再交給 Audio Director；本階段沒有動畫，不估秒數。
+- 骨架與命名：現代戰術士兵使用人形骨架。骨骼數不超過 `art-limits.json` 的 character 上限 80，本專案目標 ≤ 40。骨骼名稱用小寫英文與底線，左右以 `_l`／`_r` 結尾：`root`、`hips`、`spine`、`chest`、`neck`、`head`、`shoulder_l`、`upper_arm_l`、`lower_arm_l`、`hand_l`、`shoulder_r`、`upper_arm_r`、`lower_arm_r`、`hand_r`、`upper_leg_l`、`lower_leg_l`、`foot_l`、`upper_leg_r`、`lower_leg_r`、`foot_r`。資產 ID 用小寫英數與底線，例如 `weapon_assault_rifle`。成品路徑須符合 `assets/<kind>/<group>/<name>.<ext>`，`kind` 為 `sprites`、`models` 或 `audio`。
+- 士兵基本動作：`Idle`、`Run`、`Aim`、`Fire`、`Hit`、`Death`。動畫事件秒數須從實際動畫量得後再交給 Audio Director，現在不估秒數。
+- 動畫 fps：30。動畫事件秒數須從實際動畫量得，再交給 Audio Director；現在不估秒數。
 - 預算：`scripts/art-pipeline/art-limits.json` 是上限，不是目標。本專案採用更嚴格的 HTML5 行動端門檻，見下一節。不修改、不放寬 `art-limits.json`。
 
 ## 效能與 5 MiB 初始包體
@@ -136,7 +136,7 @@
 | 類別 | 上限 | 說明 |
 |---|---|---|
 | JS + CSS + HTML | ≤ 0.50 MiB gzip | 現有約 0.18 MiB；JS gzip 另受 500 KiB 檢查 |
-| Audio（SFX／BGM／語音） | ≤ 0.80 MiB | 沿用 PR #30 提案的音效份額作預留。Audio Director 的聲音指南未寫 5 MiB 份額，且尚未合入 `origin/dev`。此份額只預留，不由 Art 使用或定義 |
+| Audio（SFX／BGM／語音） | ≤ 0.80 MiB | 沿用 PR #30 提案的音效份額作預留。Audio Director 的聲音指南未寫 5 MiB 份額。此份額只預留，不由 Art 使用或定義 |
 | Art 首屏：3D 模型＋貼圖＋UI 圖像 | ≤ 2.70 MiB | 落在 2.5–3.0 MiB 區間的中間值；硬上限不超過 3.0 MiB |
 | 後續預留 | ≥ 1.00 MiB | 後續 Slice |
 | 合計 | ≤ 5.00 MiB | 0.50 + 0.80 + 2.70 + 1.00 = 5.00 |
@@ -164,7 +164,7 @@
 
 | 順序 | ID | 用途 | 類別 | 優先級 | 鏡頭距離 | 尺寸 | 動畫 | 狀態 |
 |---|---|---|---|---|---|---|---|---|
-| 1 | `weapon_assault_rifle` | 第一人稱突擊步槍；首個先出 3 個候選的重要資產 | weapon | key | 0.3–0.8 m | ≤ 6,000 三角面，≤ 600 KB，貼圖 ≤ 1024 | 開火、換彈（秒數待實測） | 未開始 |
+| 1 | `weapon_assault_rifle` | 第一人稱突擊步槍，含戰術手套手臂；Owner 已批准先準備 3 個零付費候選 | weapon | key | 0.3–0.8 m | ≤ 6,000 三角面，≤ 600 KB，貼圖 ≤ 1024 | 開火、換彈（秒數待實測） | 未開始 |
 | 2 | `prop_ammo_crate` | 軍綠戰術彈藥箱；鎖定粗糙度與邊緣磨損 | prop | normal | 2–15 m | ≤ 2,000 三角面，≤ 300 KB，貼圖 512–1024 | 無 | 未開始 |
 | 3 | `env_cover_cluster` | 混凝土矮牆＋沙袋堆＋地面標線；鎖定比例與燈光對比 | environment | key | 5–30 m | ≤ 6,000 三角面，≤ 700 KB | 無 | 未開始 |
 | 4 | `ui_tactical_crosshair` | 戰術中心準星：普通／命中／爆頭 | ui | key | 螢幕中央 | 貼圖 ≤ 512，≤ 80 KB | 狀態切換 | 未開始 |
@@ -175,8 +175,8 @@
 
 | 順序 | ID | 用途 | 類別 | 優先級 | 鏡頭距離 | 尺寸 | 動畫 | 狀態 |
 |---|---|---|---|---|---|---|---|---|
-| 5 | `weapon_pistol` | 第一人稱手槍 | weapon | key | 0.3–0.8 m | ≤ 6,000 三角面，≤ 600 KB，貼圖 ≤ 1024 | 開火、換彈（秒數待實測） | 未開始 |
-| 6 | `enemy_trooper` | 寫實軍事敵人；若 Owner 拍板則改為戰術靶機 | character | key | 5–30 m | ≤ 8,000 三角面，≤ 800 KB，貼圖 ≤ 1024 | 待機、移動、受擊、擊敗（秒數待實測） | 未開始 |
+| 5 | `weapon_pistol` | 第一人稱手槍，含戰術手套手臂 | weapon | key | 0.3–0.8 m | ≤ 6,000 三角面，≤ 600 KB，貼圖 ≤ 1024 | 開火、換彈（秒數待實測） | 未開始 |
+| 6 | `enemy_trooper` | 帶骨架動畫的現代戰術士兵，身高 1.75–1.80 m | character | key | 5–30 m | ≤ 8,000 三角面，≤ 800 KB，貼圖 ≤ 1024 | Idle、Run、Aim、Fire、Hit、Death，30 fps（秒數待實測） | 未開始 |
 | 7 | `env_battlefield_materials` | 戰場地面／牆面寫實 PBR 材質組 | environment | normal | 5–30 m | 貼圖 512–1024 | 無 | 未開始 |
 
 ## 已核准的代表資產
@@ -196,10 +196,14 @@
 2. 看圖自評：Blender 4 視角渲染，對照 `docs/quality/ART_QUALITY.md`。未實際看圖不得評論外觀。
 3. 審查頁交付 Owner。
 4. 遊戲內檢視：代表資產放在同一個遊戲畫面。
-5. Owner 明確同意目前版本後，才用 `scripts/3d-pipeline/approve.mjs` 記錄原話。檔案變更後須重新核准。本文件在 Owner 拍板前維持 DRAFT（待 Owner 拍板）。
+5. Owner 明確同意目前版本後，才用 `scripts/3d-pipeline/approve.mjs` 記錄原話。檔案變更後須重新核准。方向已 LOCKED，個別資產仍未核准。
 
-## 待 Owner 拍板
-1. 參考圖：提供 3–5 張，或確認沿用本色票與北極星方向。
-2. 第一人稱：純武器，或帶戰術手套手臂。
-3. 敵人：寫實人形士兵，或裝甲無人機／戰術靶機。
-4. 代表資產與來源：是否先做 `weapon_assault_rifle` 的 3 個候選，並採用零付費路線（CC0／MIT 或 Blender 原創）。護目鏡強調色：亮琥珀 `#FFC247`（建議）或淺青 `#8FE3E8`。
+## Owner 已鎖定的決定
+Owner Chin Hou 於 2026-12-25 21:32（Asia/Macau）拍板：
+
+1. **視覺方向與色票**：沿用本文件色票與「Three.js 版 Call of Duty」方向，不另貼參考圖。
+2. **第一人稱視角**：**帶戰術手套手臂＋武器**。
+3. **敵人形態**：**帶骨架動畫的現代戰術士兵**。人形骨架命名見「技術標準」；標準身高 1.75–1.80 m；動畫 30 fps；基本動作 `Idle`、`Run`、`Aim`、`Fire`、`Hit`、`Death`。實際事件秒數之後由實測提供給 Audio Director。
+4. **Phase 2A 與強調色**：批准先為 `weapon_assault_rifle` 準備 **3 個零付費候選**。敵人護目鏡強調色鎖定 **亮琥珀 `#FFC247`**。
+
+這四項鎖定的是方向。代表資產本身仍未核准，核准前不得量產。

@@ -106,5 +106,58 @@
       "accentColor": "#c8b070"
     },
     "drops": []
+  },
+  {
+    "id": "boss_juggernaut",
+    "nameKey": "enemy.boss_juggernaut",
+    "hp": 320,
+    "attack": 4,
+    "speed": 1.5,
+    "radius": 0.95,
+    "attackRange": 26,
+    "attackCooldownMs": 2600,
+    "archetype": "suppressor",
+    "behavior": {
+      "engagementStyle": "suppress",
+      "preferredRange": 16,
+      "minRange": 8,
+      "maxRange": 28,
+      "burstCount": 4,
+      "burstIntervalMs": 150,
+      "strafeSpeed": 0.8,
+      "coverSeekBias": 0.35,
+      "flankBias": 0.15
+    },
+    "height": 2.5,
+    "headRadius": 0.38,
+    "scoreValue": 1000,
+    "visual": {
+      "silhouette": "bulky",
+      "scale": 1.7,
+      "primaryColor": "#3a3f45",
+      "accentColor": "#b08d3c",
+      "eyeColor": "#d9a441"
+    },
+    "isBoss": true,
+    "bodyDamageMultiplier": 0.6,
+    "weakpointMultiplier": 1.5,
+    "phaseNameKey": "boss.phase_normal",
+    "phases": [
+      {
+        "hpThresholdRatio": 0.5,
+        "phaseNameKey": "boss.phase_enraged",
+        "speedMultiplier": 1.25,
+        "attackMultiplier": 1.25,
+        "cooldownMultiplier": 0.7,
+        "burstCountMultiplier": 1.5,
+        "enraged": true,
+        "visual": {
+          "accentColor": "#ff3b1f",
+          "eyeColor": "#ff3b1f",
+          "scale": 1.8
+        }
+      }
+    ],
+    "drops": []
   }
 ]

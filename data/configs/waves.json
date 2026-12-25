@@ -129,6 +129,40 @@
           "staggerMs": 0
         }
       ]
+    },
+    {
+      "waveNumber": 5,
+      "id": "wave_5",
+      "titleKey": "wave.title_5",
+      "intermissionMs": 8000,
+      "isBossWave": true,
+      "bossIntroDelayMs": 3000,
+      "spawns": [
+        {
+          "enemyId": "infantry_rifle",
+          "count": 1,
+          "spawnPointId": "spawn_north_w",
+          "spawnZoneId": "north_depot",
+          "delayMs": 0,
+          "staggerMs": 0
+        },
+        {
+          "enemyId": "infantry_rifle",
+          "count": 1,
+          "spawnPointId": "spawn_north_e",
+          "spawnZoneId": "north_depot",
+          "delayMs": 800,
+          "staggerMs": 0
+        },
+        {
+          "enemyId": "boss_juggernaut",
+          "count": 1,
+          "spawnPointId": "spawn_north_c",
+          "spawnZoneId": "north_depot",
+          "delayMs": 3000,
+          "staggerMs": 0
+        }
+      ]
     }
   ]
 }

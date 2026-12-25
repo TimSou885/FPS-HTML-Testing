@@ -53,5 +53,16 @@
   "hud.wave": "波次",
   "hud.wave_remaining": "本波剩餘敵人",
   "hud.intermission": "整備中",
-  "hud.wave_cleared": "本波肅清"
+  "hud.wave_cleared": "本波肅清",
+  "pickup.medkit": "醫療包",
+  "pickup.ammo_pack": "彈藥補給",
+  "hud.pickup_medkit": "已拾取醫療包",
+  "hud.pickup_ammo_pack": "已拾取彈藥補給",
+  "enemy.boss_juggernaut": "重裝主宰",
+  "boss.phase_normal": "壓制態勢",
+  "boss.phase_enraged": "狂暴",
+  "hud.boss_appeared": "重裝 Boss 登場",
+  "hud.boss_enraged": "Boss 進入狂暴",
+  "hud.boss_defeated": "Boss 已被擊敗",
+  "wave.title_5": "第五波：重裝決戰"
 }

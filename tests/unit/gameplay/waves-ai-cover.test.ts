@@ -770,3 +770,111 @@ describe('S-006 JSON import widening compatibility (TS2322 guard)', () => {
     expect(session.snapshot().enemies?.[0]?.archetype).toBe('infantry');
   });
 });
+
+describe('S-006 mid-run save/load determinism across strafe flips and suppress bursts (QA regression)', () => {
+  it('produces 0 divergence across 12 seeds when saving/loading mid-strafe (~4s) and mid-burst', () => {
+    const arena = createTestArena();
+    const enemies = createTestEnemies();
+    const waves: WavesConfig = {
+      version: 1,
+      arenaId: 'test_outpost',
+      defaultIntermissionMs: 500,
+      victoryCondition: 'clear_all_waves',
+      waves: [
+        {
+          waveNumber: 1,
+          id: 'wave_det',
+          titleKey: 'wave.det',
+          intermissionMs: 0,
+          spawns: [
+            {
+              enemyId: 'infantry_grunt',
+              count: 1,
+              spawnPointId: 'sp_north_2',
+              delayMs: 0,
+              staggerMs: 0
+            },
+            {
+              enemyId: 'heavy_suppressor',
+              count: 1,
+              spawnPointId: 'sp_south_1',
+              delayMs: 0,
+              staggerMs: 0
+            },
+            {
+              enemyId: 'melee_rusher',
+              count: 1,
+              spawnPointId: 'sp_north_1',
+              delayMs: 250,
+              staggerMs: 0
+            }
+          ]
+        }
+      ]
+    };
+
+    const seeds = [1, 2, 7, 19, 42, 77, 101, 256, 555, 999, 1337, 2026];
+    for (const runSeed of seeds) {
+      const refSession = createGameSession({ arena, waves, enemyConfigs: enemies });
+      refSession.dispatch({ type: 'game.start', seed: runSeed });
+
+      // Step ~4 seconds (240 fixed steps at 60Hz) covering multiple strafe flips & burst cycles
+      const stepDt = 1000 / 60;
+      for (let i = 0; i < 240; i += 1) {
+        refSession.step(stepDt);
+        if (refSession.snapshot().phase !== 'playing') break;
+      }
+      if (refSession.snapshot().phase !== 'playing') continue;
+
+      const exported = refSession.exportRunState()!;
+      const loadedSession = createGameSession({ arena, waves, enemyConfigs: enemies });
+      expect(loadedSession.dispatch({ type: 'game.load', state: exported }).ok).toBe(true);
+      expect(loadedSession.snapshot()).toEqual(refSession.snapshot());
+
+      // Step another 4 seconds (240 ticks) and verify bit-for-bit equality at tick +1, +60, +120, +240
+      for (let i = 1; i <= 240; i += 1) {
+        refSession.step(stepDt);
+        loadedSession.step(stepDt);
+        if (i === 1 || i === 60 || i === 120 || i === 240) {
+          expect(loadedSession.snapshot()).toEqual(refSession.snapshot());
+          expect(loadedSession.exportRunState()).toEqual(refSession.exportRunState());
+        }
+      }
+    }
+  });
+
+  it('produces 0 divergence when saving/loading specifically mid-burst of a suppress enemy', () => {
+    const enemies = createTestEnemies();
+    const refSession = createGameSession({
+      enemyConfigs: enemies,
+      initialEnemies: [{ enemyId: 'heavy_suppressor', x: 9, y: 0, z: 0 }]
+    });
+    refSession.dispatch({ type: 'game.start', seed: 42 });
+
+    // heavy_suppressor has attack=5, burstCount=3, burstIntervalMs=100, attackCooldownMs=1200
+    // Step 50ms: shot #1 fired (hp=95), attackCooldownRemainingMs should be ~1350 (> 1200, mid-burst!)
+    const stepDt = 1000 / 60;
+    refSession.step(stepDt);
+    refSession.step(stepDt);
+    refSession.step(stepDt);
+
+    const midBurstSave = refSession.exportRunState()!;
+    expect(midBurstSave.player.hp).toBe(95);
+    expect(midBurstSave.enemies[0]!.attackCooldownRemainingMs).toBeGreaterThan(1200);
+
+    const loadedSession = createGameSession({
+      enemyConfigs: enemies,
+      initialEnemies: [{ enemyId: 'heavy_suppressor', x: 9, y: 0, z: 0 }]
+    });
+    expect(loadedSession.dispatch({ type: 'game.load', state: midBurstSave }).ok).toBe(true);
+
+    // Step through remaining burst shots + full cooldown + next burst
+    for (let i = 0; i < 120; i += 1) {
+      refSession.step(stepDt);
+      loadedSession.step(stepDt);
+      expect(loadedSession.snapshot()).toEqual(refSession.snapshot());
+    }
+    // Exactly 1 burst (3 shots = 15 dmg) + next burst (3 shots = 15 dmg) => consistent HP, zero extra shots
+    expect(loadedSession.snapshot().player.hp).toBe(refSession.snapshot().player.hp);
+  });
+});

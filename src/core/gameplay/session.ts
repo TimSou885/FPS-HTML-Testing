@@ -187,10 +187,6 @@ interface ActiveEnemy {
   readonly maxHp: number;
   attackCooldownRemainingMs: number;
   attackState: EnemyAttackState;
-  burstRemaining: number;
-  burstTimerMs: number;
-  strafeDir: 1 | -1;
-  strafeTimerMs: number;
   lastHitZone?: HitZone;
 }
 
@@ -261,14 +257,6 @@ function decrementCooldown(currentMs: number, stepMs: number): number {
   return next <= COOLDOWN_EPSILON ? 0 : next;
 }
 
-function initialStrafeDirFromId(instanceId: string): 1 | -1 {
-  let hash = 0;
-  for (let i = 0; i < instanceId.length; i += 1) {
-    hash = (hash * 31 + instanceId.charCodeAt(i)) | 0;
-  }
-  return (hash & 1) === 0 ? 1 : -1;
-}
-
 function createActiveEnemyFromConfig(
   cfg: Enemy,
   instanceId: string,
@@ -317,11 +305,7 @@ function createActiveEnemyFromConfig(
     hp,
     maxHp,
     attackCooldownRemainingMs,
-    attackState: 'idle',
-    burstRemaining: 0,
-    burstTimerMs: 0,
-    strafeDir: initialStrafeDirFromId(instanceId),
-    strafeTimerMs: 1800
+    attackState: 'idle'
   };
 }
 
@@ -562,9 +546,8 @@ export function createGameSession(
       (entry.spawnPointId !== undefined
         ? resolvedArena.spawnPointsById.get(entry.spawnPointId)
         : undefined) ?? resolvedArena.spawnPoints[0]!;
-    waveState.nextEnemySeq += 1;
     waveState.spawnedCount += 1;
-    const instanceId = `w${waveNumber}_${cfg.id}_${waveState.nextEnemySeq}`;
+    const instanceId = `w${waveNumber}_${cfg.id}_${waveState.spawnedCount}`;
     const spawnZ = pt.z ?? resolvedArena.floorZ;
     const active = createActiveEnemyFromConfig(
       cfg,
@@ -609,7 +592,6 @@ export function createGameSession(
     if (!waveCfg) return;
     const pending = buildWavePendingSpawns(waveCfg, resolvedArena, seed);
     const totalInWave = countWaveEnemies(waveCfg);
-    const prevSeq = waveState?.nextEnemySeq ?? 0;
     waveState = {
       currentWave: waveCfg.waveNumber,
       totalWaves: wavesConfig.waves.length,
@@ -618,8 +600,7 @@ export function createGameSession(
       spawnedCount: 0,
       totalInWave,
       pendingSpawns: pending,
-      titleKey: waveCfg.titleKey,
-      nextEnemySeq: prevSeq
+      titleKey: waveCfg.titleKey
     };
     events.emit('wave.started', {
       waveNumber: waveCfg.waveNumber,
@@ -654,8 +635,7 @@ export function createGameSession(
           spawnedCount: 0,
           totalInWave: countWaveEnemies(nextWaveCfg),
           pendingSpawns: [],
-          titleKey: nextWaveCfg.titleKey,
-          nextEnemySeq: waveState.nextEnemySeq
+          titleKey: nextWaveCfg.titleKey
         };
         events.emit('wave.intermission', {
           nextWaveNumber: nextWaveCfg.waveNumber,
@@ -748,8 +728,7 @@ export function createGameSession(
           spawnedCount: 0,
           totalInWave: countWaveEnemies(firstWave),
           pendingSpawns: [],
-          titleKey: firstWave.titleKey,
-          nextEnemySeq: 0
+          titleKey: firstWave.titleKey
         };
         events.emit('wave.intermission', {
           nextWaveNumber: firstWave.waveNumber,
@@ -1125,8 +1104,7 @@ export function createGameSession(
         spawnedCount,
         totalInWave: countWaveEnemies(waveCfg),
         pendingSpawns,
-        titleKey: waveCfg.titleKey,
-        nextEnemySeq: Math.max(spawnedCount, nextEnemies.length)
+        titleKey: waveCfg.titleKey
       };
     }
 
@@ -1284,8 +1262,10 @@ export function createGameSession(
 
   function integrateEnemies(): void {
     for (const enemy of enemies) {
-      const { damageDealt } = stepEnemyAi(
+      const { shotsFired } = stepEnemyAi(
         enemy,
+        seed,
+        tick,
         x,
         y,
         z,
@@ -1294,10 +1274,11 @@ export function createGameSession(
         fixedStepMs,
         fixedStepSeconds
       );
-      if (damageDealt > 0) {
-        playerHp = Math.max(0, playerHp - damageDealt);
+      for (let shot = 0; shot < shotsFired; shot += 1) {
+        const damage = enemy.attack;
+        playerHp = Math.max(0, playerHp - damage);
         events.emit('player.damaged', {
-          damage: damageDealt,
+          damage,
           hp: playerHp,
           maxHp: playerMaxHp,
           sourceInstanceId: enemy.instanceId

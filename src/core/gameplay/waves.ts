@@ -27,7 +27,6 @@ export interface WaveRuntimeState {
   totalInWave: number;
   pendingSpawns: PendingSpawnEntry[];
   titleKey?: string;
-  nextEnemySeq: number;
 }
 
 function isNonNegativeInt(value: unknown): value is number {

@@ -9,8 +9,13 @@ import { EventBus } from '../../../src/contracts/runtime/event-bus';
 import type { Enemy, SaveRunState, WeaponsConfig } from '../../../src/contracts/schemas';
 import {
   createGameSession,
-  FIXED_STEP_MS
+  FIXED_STEP_MS,
+  resolveEnemiesConfig,
+  resolvePickupsConfig,
+  validatePickupsAgainstArena
 } from '../../../src/core/gameplay';
+import arenaData from '../../../data/configs/arena.json';
+import { resolveArenaConfig } from '../../../src/core/gameplay/cover';
 
 const TEST_ARENA: ArenaConfig = {
   id: 'arena_s007_test',
@@ -903,5 +908,84 @@ describe('S-007: SaveV1 Compatibility, Atomic Validation & 100-Seed Determinism'
       expect(sRes.pickups, `seed ${seed} pickups`).toEqual(sRef.pickups);
       expect(sRes.enemies, `seed ${seed} enemies`).toEqual(sRef.enemies);
     }
+  });
+});
+
+describe('S-007 Round 1 architect fixes: regressions & supply point zone validation', () => {
+  it('ADR-005 regression: wave 1 with omitted intermissionMs starts active immediately (default 0)', () => {
+    const waves = createBossWaves(0);
+    const wave1 = { ...waves.waves[0]! };
+    delete (wave1 as { intermissionMs?: number }).intermissionMs;
+    const omitted: WavesConfig = { ...waves, waves: [wave1, waves.waves[1]!] };
+
+    const session = createGameSession({
+      enemyConfigs: [BASIC_GRUNT, SYNTHETIC_CUSTOM_BOSS],
+      weapons: TEST_WEAPONS,
+      arena: TEST_ARENA,
+      waves: omitted
+    });
+    session.dispatch({ type: 'game.start', seed: 5 });
+    const snap = session.snapshot();
+    expect(snap.wave?.state).toBe('active');
+    expect(snap.wave?.currentWave).toBe(1);
+    expect(snap.wave?.intermissionRemainingMs).toBe(0);
+    expect(snap.enemies!.length).toBeGreaterThan(0);
+  });
+
+  it('restores resolveEnemiesConfig rejection of empty array and duplicate enemy id', () => {
+    expect(() => resolveEnemiesConfig([])).toThrow(RangeError);
+    const grunt = { ...BASIC_GRUNT, drops: [] };
+    expect(() => resolveEnemiesConfig([grunt, { ...grunt }])).toThrow(/duplicate/);
+    // Widened JSON input (string enums) still resolves.
+    const widened = JSON.parse(JSON.stringify([BASIC_GRUNT, SYNTHETIC_CUSTOM_BOSS])) as unknown;
+    expect(resolveEnemiesConfig(widened)).toHaveLength(2);
+  });
+
+  it('rejects supplyPoints outside the referenced zone while accepting valid in-zone points', () => {
+    const arena: ArenaConfig = {
+      ...TEST_ARENA,
+      zones: [
+        { id: 'zone_east', nameKey: 'zone.east', bounds: { minX: 0, maxX: 20, minY: -20, maxY: 20 } },
+        { id: 'zone_west', nameKey: 'zone.west', bounds: { minX: -20, maxX: 0, minY: -20, maxY: 20 } }
+      ],
+      spawnPoints: [
+        { id: 'sp_front', zoneId: 'zone_east', x: 8, y: 0, z: 0 },
+        { id: 'sp_front_2', zoneId: 'zone_east', x: 10, y: 1.5, z: 0 },
+        { id: 'sp_boss', zoneId: 'zone_east', x: 12, y: 0, z: 0 }
+      ]
+    };
+    const resolved = resolveArenaConfig(arena);
+
+    const valid = resolvePickupsConfig({
+      ...TEST_PICKUPS,
+      supplyPoints: [
+        { id: 'sup_east', pickupId: 'medkit_basic', x: 5, y: 0, zoneId: 'zone_east' },
+        { id: 'sup_west', pickupId: 'ammo_basic', x: -5, y: 0, zoneId: 'zone_west' },
+        { id: 'sup_edge', pickupId: 'ammo_basic', x: 0, y: 0, zoneId: 'zone_west' }
+      ]
+    });
+    expect(() => validatePickupsAgainstArena(valid, resolved)).not.toThrow();
+
+    const outsideZone = resolvePickupsConfig({
+      ...TEST_PICKUPS,
+      supplyPoints: [
+        { id: 'sup_bad', pickupId: 'medkit_basic', x: -5, y: 0, zoneId: 'zone_east' }
+      ]
+    });
+    expect(() => validatePickupsAgainstArena(outsideZone, resolved)).toThrow(/outside zone/);
+
+    const outsideArena = resolvePickupsConfig({
+      ...TEST_PICKUPS,
+      supplyPoints: [{ id: 'sup_far', pickupId: 'medkit_basic', x: 25, y: 0 }]
+    });
+    expect(() => validatePickupsAgainstArena(outsideArena, resolved)).toThrow(/outside arena/);
+
+    // Existing shipped arena config still resolves and accepts in-bounds points without zoneId.
+    const shipped = resolveArenaConfig(arenaData as unknown as ArenaConfig);
+    const noZone = resolvePickupsConfig({
+      ...TEST_PICKUPS,
+      supplyPoints: [{ id: 'sup_any', pickupId: 'medkit_basic', x: 0, y: 0 }]
+    });
+    expect(() => validatePickupsAgainstArena(noZone, shipped)).not.toThrow();
   });
 });

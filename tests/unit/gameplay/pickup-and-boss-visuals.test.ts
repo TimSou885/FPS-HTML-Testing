@@ -1,11 +1,50 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as THREE from 'three';
 import type { GameSnapshot, PickupSnapshot, EnemySnapshot } from '../../../src/contracts/game';
 import {
   createEnemyVisuals,
   createPickupVisuals,
+  createFirstPersonView,
   interpolateSnapshots
 } from '../../../src/engine';
+import { createGameSession } from '../../../src/core/gameplay';
+
+vi.mock('three', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('three')>();
+  class FakeWebGLRenderer {
+    setPixelRatio(): void {}
+    setSize(): void {}
+    render(): void {}
+    dispose(): void {}
+  }
+  return { ...actual, WebGLRenderer: FakeWebGLRenderer };
+});
+
+function installDomStubs(): void {
+  const makeCanvas = () => ({
+    style: {} as Record<string, string>,
+    clientWidth: 640,
+    clientHeight: 360,
+    getContext: (kind: string) =>
+      kind === 'webgl2' ? { getExtension: () => ({ loseContext() {} }) } : null,
+    addEventListener() {},
+    removeEventListener() {},
+    remove() {}
+  });
+  vi.stubGlobal('document', {
+    hidden: false,
+    createElement: () => makeCanvas(),
+    addEventListener() {},
+    removeEventListener() {}
+  });
+  vi.stubGlobal('window', {
+    devicePixelRatio: 1,
+    addEventListener() {},
+    removeEventListener() {}
+  });
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+}
 
 describe('S-007: 3D Pickup & Boss Visuals', () => {
   it('renders medkit_box and ammo_box pickups, animates by tick, freezes when tick stops, and disposes cleanly', () => {
@@ -195,5 +234,65 @@ describe('S-007: 3D Pickup & Boss Visuals', () => {
     expect(interp.enemies![0]!.totalPhases).toBe(3);
     expect(interp.pickups).toEqual(next.pickups);
     expect(interp.boss).toEqual(next.boss);
+  });
+});
+
+describe('S-007 Round 1: FirstPersonView releases pickup visuals', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  // pickup-visuals.ts 專用的 5 個 BoxGeometry 尺寸（其他視覺不使用這些尺寸）。
+  const PICKUP_BOX_SIZES: ReadonlyArray<readonly [number, number, number]> = [
+    [0.46, 0.32, 0.38],
+    [0.24, 0.04, 0.08],
+    [0.08, 0.04, 0.24],
+    [0.52, 0.3, 0.34],
+    [0.54, 0.07, 0.36]
+  ];
+
+  function isPickupGeometry(geo: THREE.BufferGeometry): boolean {
+    if (!(geo instanceof THREE.BoxGeometry)) return false;
+    const p = geo.parameters;
+    return PICKUP_BOX_SIZES.some(
+      ([w, h, d]) => p.width === w && p.height === h && p.depth === d
+    );
+  }
+
+  function makeView() {
+    installDomStubs();
+    const container = {
+      clientWidth: 640,
+      clientHeight: 360,
+      appendChild() {}
+    } as unknown as HTMLElement;
+    const session = createGameSession({});
+    const view = createFirstPersonView({ container, session });
+    expect(view.status()).not.toBe('unsupported');
+    return view;
+  }
+
+  it('reset() keeps the view usable and dispose() disposes every pickup geometry', () => {
+    const view = makeView();
+    const disposed = new Set<THREE.BufferGeometry>();
+    const realDispose = THREE.BufferGeometry.prototype.dispose;
+    // 記錄每個被 dispose 的 geometry，之後以補給專用尺寸辨識。
+    vi.spyOn(THREE.BufferGeometry.prototype, 'dispose').mockImplementation(function (
+      this: THREE.BufferGeometry
+    ) {
+      disposed.add(this);
+      realDispose.call(this);
+    });
+    view.reset();
+    expect(view.status()).not.toBe('disposed');
+
+    view.dispose();
+    expect(view.status()).toBe('disposed');
+
+    const disposedPickups = [...disposed].filter(isPickupGeometry);
+    expect(disposedPickups).toHaveLength(PICKUP_BOX_SIZES.length);
+
+    expect(() => view.dispose()).not.toThrow();
   });
 });

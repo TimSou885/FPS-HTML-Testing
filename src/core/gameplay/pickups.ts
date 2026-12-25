@@ -322,6 +322,15 @@ export function validatePickupsAgainstArena(
     if (pt.zoneId !== undefined && !arena.zoneIds.has(pt.zoneId)) {
       throw new RangeError(`SupplyPoint "${pt.id}" references unknown zoneId "${pt.zoneId}"`);
     }
+    if (pt.zoneId !== undefined) {
+      const zb = arena.zoneBoundsById.get(pt.zoneId);
+      if (
+        zb !== undefined &&
+        (pt.x < zb.minX || pt.x > zb.maxX || pt.y < zb.minY || pt.y > zb.maxY)
+      ) {
+        throw new RangeError(`SupplyPoint "${pt.id}" is outside zone "${pt.zoneId}"`);
+      }
+    }
   }
 }
 

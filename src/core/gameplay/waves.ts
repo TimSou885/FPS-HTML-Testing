@@ -160,9 +160,11 @@ export function countWaveEnemies(wave: WaveConfig): number {
 
 export function getWaveIntermissionMs(
   waves: WavesConfig,
-  nextWave: WaveConfig
+  wave: WaveConfig
 ): number {
-  return nextWave.intermissionMs ?? waves.defaultIntermissionMs;
+  if (wave.intermissionMs !== undefined) return wave.intermissionMs;
+  // ADR-005：第 1 波省略 intermissionMs 時預設 0（直接開始），其餘波次沿用 defaultIntermissionMs。
+  return wave.waveNumber === 1 ? 0 : waves.defaultIntermissionMs;
 }
 
 /**

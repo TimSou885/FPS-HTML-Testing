@@ -202,19 +202,21 @@ function parseBossPhases(raw: unknown, enemyId: string): BossPhase[] | undefined
  * 同時修正 TypeScript 將 JSON 字面量放寬為 string 導致的 TS2322）。
  */
 export function resolveEnemiesConfig(raw: unknown): ReadonlyArray<Enemy> {
-  if (!Array.isArray(raw)) {
-    throw new RangeError('EnemiesConfig must be an array');
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw new RangeError('Enemies config must be a non-empty array');
   }
+  const seen = new Set<string>();
   const result: Enemy[] = [];
   for (const item of raw) {
     if (!isRecord(item)) {
-      throw new RangeError('Invalid enemy entry');
+      throw new RangeError('Enemy config entry must be an object');
     }
-    if (typeof item.id !== 'string' || item.id.length === 0) {
-      throw new RangeError('Enemy entry missing id');
+    if (typeof item.id !== 'string' || item.id.length === 0 || seen.has(item.id)) {
+      throw new RangeError(`Invalid or duplicate enemy id: ${String(item.id)}`);
     }
+    seen.add(item.id);
     if (typeof item.nameKey !== 'string' || item.nameKey.length === 0) {
-      throw new RangeError(`Enemy "${item.id}": missing nameKey`);
+      throw new RangeError(`Enemy "${item.id}": invalid nameKey`);
     }
     if (!isFiniteNum(item.hp) || !Number.isInteger(item.hp) || item.hp <= 0) {
       throw new RangeError(`Enemy "${item.id}": invalid hp`);

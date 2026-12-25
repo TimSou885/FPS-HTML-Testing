@@ -343,6 +343,8 @@ export function createFirstPersonView(
       for (const cleanup of cleanups.splice(0)) cleanup();
       coverVisuals?.dispose();
       coverVisuals = null;
+      pickupVisuals?.dispose();
+      pickupVisuals = null;
       enemyVisuals?.dispose();
       enemyVisuals = null;
       placeholder?.dispose();

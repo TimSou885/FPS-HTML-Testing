@@ -2,6 +2,7 @@ import type { GameCommand } from '../../contracts/game';
 
 export type MoveCommand = Extract<GameCommand, { type: 'player.move' }>;
 export type LookCommand = Extract<GameCommand, { type: 'player.look' }>;
+export type FireCommand = Extract<GameCommand, { type: 'player.fire' }>;
 
 /** 移動輸入來源。每個來源各自保留狀態，互不取消。 */
 export type MoveSource = 'keyboard' | 'touch';
@@ -33,13 +34,14 @@ function zero(value: number): number {
 }
 
 /**
- * 純輸入狀態：把各來源的移動向量與轉向位移合成契約指令。
+ * 純輸入狀態：把各來源的移動向量、轉向位移與開火意圖合成契約指令。
  * 不依賴 DOM，方便單元測試。
  */
 export class InputModel {
   private readonly moves = new Map<MoveSource, { x: number; y: number }>();
   private pendingYaw = 0;
   private pendingPitch = 0;
+  private pendingFire = false;
   private lastMove: { x: number; y: number } | null = null;
   private enabled = true;
   readonly mouseSensitivity: number;
@@ -91,11 +93,18 @@ export class InputModel {
     this.pendingPitch += (this.invertY ? 1 : -1) * finite(dy) * s;
   }
 
-  /** 清空所有來源與累積轉向（例如失焦、切到背景、指標取消）。 */
+  /** 排入一次開火請求；實際冷卻與階段判定由核心負責。 */
+  requestFire(): void {
+    if (!this.enabled) return;
+    this.pendingFire = true;
+  }
+
+  /** 清空所有來源、累積轉向與待發開火（例如失焦、切到背景、指標取消）。 */
   clearAll(): void {
     this.moves.clear();
     this.pendingYaw = 0;
     this.pendingPitch = 0;
+    this.pendingFire = false;
   }
 
   /** 目前合成的移動向量。 */
@@ -121,6 +130,7 @@ export class InputModel {
    * 取出本幀要送出的指令：
    * - player.move：向量有變，或仍在移動（非零）時送出；停止後補送一次 (0, 0)。
    * - player.look：有累積轉向時送出，並清空累積。
+   * - player.fire：本幀有開火請求時送出（排在 player.look 之後，確保瞄準先套用）。
    */
   drain(): GameCommand[] {
     const commands: GameCommand[] = [];
@@ -143,6 +153,10 @@ export class InputModel {
       this.pendingYaw = 0;
       this.pendingPitch = 0;
     }
+    if (this.pendingFire) {
+      commands.push({ type: 'player.fire' });
+      this.pendingFire = false;
+    }
     return commands;
   }
 }
@@ -160,6 +174,10 @@ const KEY_VECTORS: Readonly<Record<string, readonly [number, number]>> = {
 
 export function isMoveKey(code: string): boolean {
   return Object.hasOwn(KEY_VECTORS, code);
+}
+
+export function isFireKey(code: string): boolean {
+  return code === 'Space';
 }
 
 /** 鍵盤按鍵集合 → 移動向量。 */

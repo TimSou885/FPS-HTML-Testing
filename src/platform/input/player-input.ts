@@ -1,24 +1,33 @@
+import enLocale from '../../../data/locales/en.json';
+import zhTwLocale from '../../../data/locales/zh-TW.json';
 import type { GameCommand } from '../../contracts/game';
 import {
   InputModel,
   KeyboardMove,
   TouchTracker,
+  isFireKey,
   type InputOptions,
   type TouchTrackerOptions,
   type TouchTrackerResult
 } from './input-model';
+
+export type InputLocale = 'zh-TW' | 'en';
 
 export interface PlayerInputOptions extends InputOptions, TouchTrackerOptions {
   /** 接收指標事件的元素，通常是遊戲 canvas 或其容器。 */
   surface: HTMLElement;
   /** 鍵盤事件監聽目標，預設 window。 */
   keyboardTarget?: Window;
+  /** 觸控搖桿與開火鈕掛載容器，預設 document.body。 */
+  controlsContainer?: HTMLElement;
   /** 滑鼠點擊 surface 時要求 Pointer Lock，預設 true。 */
   pointerLock?: boolean;
   /** 未鎖定時，按住滑鼠左鍵拖曳也可轉向，預設 true。 */
   dragLookWithoutLock?: boolean;
-  /** 顯示觸控搖桿提示，預設 true。 */
+  /** 顯示觸控搖桿與開火按鈕，預設 true。 */
   showTouchControls?: boolean;
+  /** 觸控按鈕語系，未提供時依瀏覽器語系自動判斷（預設 zh-TW）。 */
+  locale?: InputLocale;
   /**
    * 若提供，每次 drain 會把指令逐一交給此函式，並回傳核心結果。
    * 未提供時，指令只由 drain() 回傳，由 main.ts 自行 dispatch。
@@ -29,7 +38,7 @@ export interface PlayerInputOptions extends InputOptions, TouchTrackerOptions {
 export interface PlayerInput {
   /** 綁定事件監聽。重複呼叫無效。 */
   attach(): void;
-  /** 解除監聽、移除觸控提示並清空輸入。 */
+  /** 解除監聽、移除觸控提示與按鈕並清空輸入。 */
   detach(): void;
   /** 取出自上次呼叫以來累積的契約指令。建議每幀呼叫一次。 */
   drain(): GameCommand[];
@@ -42,6 +51,20 @@ export interface PlayerInput {
 
 const STICK_BASE_PX = 112; // 觸控熱區 ≥ 44x44 CSS px
 const STICK_KNOB_PX = 48;
+const FIRE_BTN_PX = 68; // 依 ART_GUIDE.md：最小 56 px，建議 64–72 px 圓形
+const FIRE_BG_IDLE = 'rgba(194, 24, 91, 0.55)';
+const FIRE_BG_PRESSED = 'rgba(194, 24, 91, 0.88)';
+
+const FIRE_LABELS: Readonly<Record<InputLocale, string>> = {
+  'zh-TW': zhTwLocale['hud.fire'] ?? 'hud.fire',
+  en: enLocale['hud.fire'] ?? zhTwLocale['hud.fire'] ?? 'hud.fire'
+};
+
+function resolveLocale(explicit?: InputLocale): InputLocale {
+  if (explicit) return explicit;
+  const lang = typeof navigator !== 'undefined' ? navigator.language : '';
+  return lang.toLowerCase().startsWith('en') ? 'en' : 'zh-TW';
+}
 
 export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
   const { surface } = options;
@@ -51,18 +74,26 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
   const usePointerLock = options.pointerLock ?? true;
   const dragLook = options.dragLookWithoutLock ?? true;
   const showTouch = options.showTouchControls ?? true;
+  const locale = resolveLocale(options.locale);
 
   let attached = false;
   let mouseDragging = false;
   let lastMouse: { x: number; y: number } | null = null;
   const mousePointers = new Set<number>();
+  const firePointers = new Set<number>();
   let stickBase: HTMLDivElement | null = null;
   let stickKnob: HTMLDivElement | null = null;
+  let fireButton: HTMLButtonElement | null = null;
   let previousTouchAction = '';
   const cleanups: Array<() => void> = [];
 
   const doc = (): Document => surface.ownerDocument;
   const win = (): Window => options.keyboardTarget ?? doc().defaultView ?? window;
+  const mountRoot = (): HTMLElement => options.controlsContainer ?? doc().body;
+
+  function prefersReducedMotion(): boolean {
+    return win().matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  }
 
   function listen<K extends keyof HTMLElementEventMap>(
     target: EventTarget,
@@ -78,9 +109,24 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
     return doc().pointerLockElement === surface;
   }
 
+  function isFromFireButton(event: Event): boolean {
+    if (!fireButton) return false;
+    const target = event.target;
+    return target === fireButton || (typeof Node !== 'undefined' && target instanceof Node && fireButton.contains(target));
+  }
+
   function updateKeyboard(): void {
     const v = keyboard.vector();
     model.setMove('keyboard', v.x, v.y);
+  }
+
+  function updateFireVisual(): void {
+    if (!fireButton) return;
+    const pressed = firePointers.size > 0;
+    fireButton.style.background = pressed ? FIRE_BG_PRESSED : FIRE_BG_IDLE;
+    fireButton.style.transform = pressed && !prefersReducedMotion() ? 'scale(0.92)' : '';
+    if (pressed) fireButton.dataset.pressed = 'true';
+    else delete fireButton.dataset.pressed;
   }
 
   function applyTouch(result: TouchTrackerResult): void {
@@ -136,7 +182,93 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
     stickBase.setAttribute('aria-hidden', 'true');
     stickBase.dataset.inputStick = 'true';
     stickBase.appendChild(stickKnob);
-    d.body.appendChild(stickBase);
+    mountRoot().appendChild(stickBase);
+  }
+
+  function createFireButton(): void {
+    if (!showTouch) return;
+    const d = doc();
+    const label = FIRE_LABELS[locale];
+    const btn = d.createElement('button');
+    btn.type = 'button';
+    btn.textContent = label;
+    btn.setAttribute('aria-label', label);
+    btn.dataset.inputFire = 'true';
+    btn.disabled = !model.isEnabled();
+    Object.assign(btn.style, {
+      position: 'fixed',
+      right: 'calc(20px + env(safe-area-inset-right, 0px))',
+      bottom: 'calc(20px + env(safe-area-inset-bottom, 0px))',
+      width: `${FIRE_BTN_PX}px`,
+      height: `${FIRE_BTN_PX}px`,
+      minWidth: '56px',
+      minHeight: '56px',
+      borderRadius: '50%',
+      border: '2.5px solid rgba(255, 255, 255, 0.9)',
+      background: FIRE_BG_IDLE,
+      color: '#FFFFFF',
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: '14px',
+      fontWeight: '700',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: '0',
+      margin: '0',
+      boxSizing: 'border-box',
+      userSelect: 'none',
+      webkitUserSelect: 'none',
+      touchAction: 'none',
+      cursor: 'pointer',
+      zIndex: '15',
+      opacity: model.isEnabled() ? '1' : '0.45'
+    });
+
+    const onFirePointerDown = (event: PointerEvent): void => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!model.isEnabled()) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      firePointers.add(event.pointerId);
+      try {
+        btn.setPointerCapture?.(event.pointerId);
+      } catch {
+        // 忽略無法捕捉的指標。
+      }
+      updateFireVisual();
+      model.requestFire();
+    };
+
+    const onFirePointerMove = (event: PointerEvent): void => {
+      event.stopPropagation();
+    };
+
+    const onFirePointerEnd = (event: PointerEvent): void => {
+      event.stopPropagation();
+      if (firePointers.delete(event.pointerId)) {
+        updateFireVisual();
+      }
+    };
+
+    const onFireKeyDown = (event: KeyboardEvent): void => {
+      if (event.code === 'Enter' && !event.repeat && model.isEnabled()) {
+        event.preventDefault();
+        event.stopPropagation();
+        model.requestFire();
+      }
+    };
+
+    listen(btn, 'pointerdown', onFirePointerDown as (e: never) => void);
+    listen(btn, 'pointermove', onFirePointerMove as (e: never) => void);
+    listen(btn, 'pointerup', onFirePointerEnd as (e: never) => void);
+    listen(btn, 'pointercancel', onFirePointerEnd as (e: never) => void);
+    listen(btn, 'lostpointercapture', onFirePointerEnd as (e: never) => void);
+    listen(btn, 'keydown', onFireKeyDown as (e: never) => void);
+    listen(btn, 'click', ((e: Event) => e.stopPropagation()) as (e: never) => void);
+    listen(btn, 'contextmenu', ((e: Event) => e.preventDefault()) as (e: never) => void);
+
+    fireButton = btn;
+    mountRoot().appendChild(btn);
   }
 
   function localPoint(event: PointerEvent): { x: number; y: number } {
@@ -151,11 +283,18 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
     mouseDragging = false;
     lastMouse = null;
     mousePointers.clear();
+    firePointers.clear();
+    updateFireVisual();
     renderStick({ moveChanged: false, move: { x: 0, y: 0 }, lookDx: 0, lookDy: 0, stick: null });
   }
 
   function onKeyDown(event: KeyboardEvent): void {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (isFireKey(event.code)) {
+      event.preventDefault();
+      if (!event.repeat) model.requestFire();
+      return;
+    }
     if (keyboard.press(event.code)) {
       event.preventDefault();
       updateKeyboard();
@@ -168,6 +307,7 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
 
   function onPointerDown(event: PointerEvent): void {
     if (!model.isEnabled()) return;
+    if (firePointers.has(event.pointerId) || isFromFireButton(event)) return;
     if (event.pointerType === 'mouse') {
       mousePointers.add(event.pointerId);
       if (usePointerLock && !locked()) {
@@ -179,6 +319,7 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
         }
       }
       if (event.button === 0) {
+        model.requestFire();
         try {
           surface.setPointerCapture?.(event.pointerId);
         } catch {
@@ -201,6 +342,7 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
 
   function onPointerMove(event: PointerEvent): void {
     if (!model.isEnabled()) return;
+    if (firePointers.has(event.pointerId) || isFromFireButton(event)) return;
     if (event.pointerType === 'mouse') {
       if (locked()) {
         model.addLookPixels(event.movementX, event.movementY, model.mouseSensitivity);
@@ -221,6 +363,7 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
   }
 
   function onPointerUp(event: PointerEvent): void {
+    if (firePointers.has(event.pointerId) || isFromFireButton(event)) return;
     if (event.pointerType === 'mouse') {
       mousePointers.delete(event.pointerId);
       if (surface.hasPointerCapture?.(event.pointerId)) {
@@ -237,6 +380,7 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
   }
 
   function onPointerCancel(event: PointerEvent): void {
+    if (firePointers.has(event.pointerId) || isFromFireButton(event)) return;
     // 滑鼠放開按鍵後釋放捕捉也會觸發 lostpointercapture，不能當成取消。
     if (event.type === 'lostpointercapture' && event.pointerType === 'mouse') return;
     if (event.pointerType === 'mouse') {
@@ -270,6 +414,7 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       previousTouchAction = surface.style.touchAction;
       surface.style.touchAction = 'none';
       createStickVisual();
+      createFireButton();
     },
     detach(): void {
       if (!attached) return;
@@ -280,6 +425,8 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
       stickBase?.remove();
       stickBase = null;
       stickKnob = null;
+      fireButton?.remove();
+      fireButton = null;
     },
     drain(): GameCommand[] {
       const commands = model.drain();
@@ -294,9 +441,15 @@ export function createPlayerInput(options: PlayerInputOptions): PlayerInput {
         touch.clear();
         mouseDragging = false;
         lastMouse = null;
+        firePointers.clear();
+        updateFireVisual();
         renderStick({ moveChanged: false, move: { x: 0, y: 0 }, lookDx: 0, lookDy: 0, stick: null });
       }
       model.setEnabled(enabled);
+      if (fireButton) {
+        fireButton.disabled = !enabled;
+        fireButton.style.opacity = enabled ? '1' : '0.45';
+      }
     },
     isEnabled(): boolean {
       return model.isEnabled();

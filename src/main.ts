@@ -1,6 +1,6 @@
 import type { CommandResult, GameCommand } from './contracts/game';
-import { WeaponsConfigSchema } from './contracts/schemas';
-import { createGameSession } from './core/gameplay';
+import { WeaponsConfigSchema, type ArenaConfig, type WavesConfig } from './contracts/schemas';
+import { createGameSession, resolveEnemiesConfig } from './core/gameplay';
 import {
   createFirstPersonView,
   type FirstPersonStatus,
@@ -19,6 +19,9 @@ import {
   type GameMenu
 } from './ui';
 import weaponsRaw from '../data/configs/weapons.json';
+import enemiesData from '../data/configs/enemies.json';
+import arenaData from '../data/configs/arena.json';
+import wavesData from '../data/configs/waves.json';
 
 const DEFAULT_SEED = 1;
 const UNSUPPORTED_MESSAGE =
@@ -60,7 +63,12 @@ const weaponSlots = [...weapons.weapons]
       (a.slot ?? Number.MAX_SAFE_INTEGER) - (b.slot ?? Number.MAX_SAFE_INTEGER)
   )
   .map((weapon) => weapon.id);
-const session = createGameSession({ weapons });
+const session = createGameSession({
+  weapons,
+  enemyConfigs: resolveEnemiesConfig(enemiesData),
+  arena: arenaData as ArenaConfig,
+  waves: wavesData as WavesConfig
+});
 const saveStore = createLocalSaveStore();
 
 let input: PlayerInput | null = null;

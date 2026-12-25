@@ -7,11 +7,18 @@ const output = path.join(root, 'manifest.json');
 const extensions = new Set([
   '.webp', '.png', '.ktx2', '.glb', '.mp3', '.ogg', '.m4a', '.json'
 ]);
+// S-005：管線 metadata 與原始檔不是 runtime 遊戲資產，掃描時排除。
+// 其餘 assets/ 內的檔案仍套用原本的嚴格路徑檢查。
+const metadataFiles = new Set(['approvals.json']);
+const metadataDirs = ['specs/', 'audio-reports/', 'art-reports/', 'art-reviews/', 'raw/'];
+const isMetadata = (file) =>
+  metadataFiles.has(file) || metadataDirs.some((dir) => file.startsWith(dir));
 const entries = new Map();
 
 const files = (await readdir(root, { recursive: true }))
   .map((file) => file.split(path.sep).join('/'))
   .filter((file) => file !== 'manifest.json')
+  .filter((file) => !isMetadata(file))
   .filter((file) => extensions.has(path.posix.extname(file)))
   .sort();
 

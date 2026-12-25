@@ -9,6 +9,7 @@
 |---|---|---|---|---|---|---|---|
 | （無）S-001 與 S-002 不使用素材檔 | 程式產生的幾何體，由 `three@0.188.0` 內建類別建立（例如 `PlaneGeometry`、`BoxGeometry`、`GridHelper`） | three.js authors（函式庫）；幾何體由專案程式產生；S-002 敵人佔位外觀同樣由程式產生，準星、受傷邊緣提示與觸控開火按鈕為純 CSS／HTML DOM | MIT（three@0.188.0，已是專案依賴） | 是 | 保留 MIT 授權聲明（隨 npm 套件） | 無素材檔修改 | 無 |
 | （無）S-005 Phase 1 不新增視覺素材檔 | 只更新美術規格與本文件；尚未製作模型、貼圖或 UI 圖像 | 規格由 Art Director 撰寫 | 不適用（無素材） | 不適用 | 無 | 無素材檔修改 | 無 |
+| `weapon_assault_rifle` (`assets/models/weapons/weapon_assault_rifle.glb`) | 步槍本體：本專案原創（Blender 4.3.2）；第一人稱手臂基礎網格：MakeHuman `basemesh hm08` (`https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj`) | MakeHuman Team（Data Collection AB、Joel Palmius、Jonas Hauquier）及本專案原創 | `CC0-1.0`（`https://github.com/makehumancommunity/makehuman/blob/master/LICENSE.ASSETS.md`） | 是 | 無（CC0-1.0；仍完整記錄來源與作者） | 裁取前臂與雙手並鏡射右手、調整握持前握把／手槍握把／扳機手勢、塑形橄欖綠戰術袖管並減面至預算內、加裝炭黑卡其魔鬼氈袖口／護指節／戰術錶、繪製程序化 PBR 貼圖並綁定 30 fps Fire/Reload 骨架動畫 | 無（2026-12-25） |
 
 - S-001 與 S-002 都沒有任何素材檔；`assets/manifest.json` 為空。
 - S-002 的敵人、準星、受擊／擊敗回饋、受傷邊緣提示與觸控開火按鈕均為【佔位】，不使用外部素材檔。

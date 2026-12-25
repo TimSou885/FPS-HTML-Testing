@@ -1,0 +1,75 @@
+{
+  "assetId": "weapon_assault_rifle",
+  "files": [
+    "assets/models/weapons/weapon_assault_rifle.glb"
+  ],
+  "source": "Candidate B khaki/FDE two-tone suppressed CQB rifle body self-authored in Blender 4.3.2 (build_weapon_assault_rifle.py) with procedural Python PBR textures; first-person anatomical forearms & hands adapted from MakeHuman basemesh hm08 (https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj, CC0-1.0) — extracted forearms/hands, posed fingers for angled foregrip & pistol grip, decimated to budget, added olive drab combat sleeves, velcro wrist cuffs, knuckle guards, tactical watch, and 30 fps Fire/Reload rig.",
+  "license": {
+    "id": "CC0-1.0",
+    "title": "MakeHuman basemesh hm08 (base.obj) + Original Candidate B CQB Rifle",
+    "author": "MakeHuman Team (Data Collection AB, Joel Palmius, Jonas Hauquier) & Project Original",
+    "sourceUrl": "https://github.com/makehumancommunity/makehuman/blob/master/makehuman/data/3dobjs/base.obj",
+    "licenseUrl": "https://github.com/makehumancommunity/makehuman/blob/master/LICENSE.ASSETS.md",
+    "changes": "Extracted left forearm and hand from hm08 body mesh, mirrored for right arm, posed fingers for CQB angled foregrip and pistol grip/trigger, inflated forearms into matte olive drab combat sleeves with planar elbow/wrist caps, decimated to fit <= 6,000 tris budget, added layered charcoal/khaki velcro wrist cuffs, dorsal knuckle guards, left wrist watch, procedural PBR textures, and 9-bone 30 fps Fire/Reload animations.",
+    "note": "100% CC0-1.0 commercial-safe; zero paid services; no real-world firearm trademarks."
+  },
+  "art": {
+    "category": "weapon",
+    "priority": "key",
+    "sizeMeters": [
+      0.311,
+      0.322,
+      0.838
+    ],
+    "pivot": "custom",
+    "collider": "none",
+    "clips": [
+      "Fire",
+      "Reload"
+    ],
+    "events": [
+      {
+        "clip": "Fire",
+        "event": "muzzle_flash",
+        "seconds": 0.033
+      },
+      {
+        "clip": "Fire",
+        "event": "shell_eject",
+        "seconds": 0.067
+      },
+      {
+        "clip": "Reload",
+        "event": "mag_out",
+        "seconds": 0.433
+      },
+      {
+        "clip": "Reload",
+        "event": "mag_in",
+        "seconds": 1.267
+      },
+      {
+        "clip": "Reload",
+        "event": "bolt_release",
+        "seconds": 1.533
+      }
+    ],
+    "candidates": [
+      {
+        "source": "assets/raw/art/weapon_assault_rifle/candidate_b_cqb_compact.glb",
+        "verdict": "selected",
+        "reason": "Owner Chin Hou selected Candidate B (khaki/FDE two-tone suppressed CQB) on 2026-12-25 for strongest silhouette and two-tone material contrast."
+      },
+      {
+        "source": "assets/raw/art/weapon_assault_rifle/candidate_a_carbine.glb",
+        "verdict": "rejected",
+        "reason": "Gunmetal standard carbine had lower visual contrast and flatter stock silhouette compared to Candidate B."
+      },
+      {
+        "source": "assets/raw/art/weapon_assault_rifle/candidate_c_heavy_marksman.glb",
+        "verdict": "rejected",
+        "reason": "Olive heavy rifle was longer and closer to the 6,000-triangle budget before adding first-person tactical arms."
+      }
+    ]
+  }
+}

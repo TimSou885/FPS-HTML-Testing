@@ -1,9 +1,14 @@
 import type {
   ArenaConfig,
+  BossPhaseVisual,
   CoverKind,
   EnemyArchetype,
   EnemyAttackState,
   EnemyVisual,
+  PickupsConfig,
+  PickupKind,
+  PickupSource,
+  PickupVisual,
   SaveRunState,
   WavePhase,
   WavesConfig
@@ -11,10 +16,15 @@ import type {
 
 export type {
   ArenaConfig,
+  BossPhaseVisual,
   CoverKind,
   EnemyArchetype,
   EnemyAttackState,
   EnemyVisual,
+  PickupKind,
+  PickupSource,
+  PickupVisual,
+  PickupsConfig,
   WavePhase,
   WavesConfig
 } from './schemas';
@@ -175,6 +185,12 @@ export interface EnemySnapshot {
   readonly visual?: EnemyVisual;
   /** 可選：目前行為狀態（S-006）。 */
   readonly attackState?: EnemyAttackState;
+  /** 可選：是否為 Boss（S-007；未提供時視為 false）。 */
+  readonly isBoss?: boolean;
+  /** 可選：目前 Boss 階段（S-007，0 為登場階段；非 Boss 不提供）。 */
+  readonly phaseIndex?: number;
+  /** 可選：Boss 階段總數（S-007，= phases.length + 1；非 Boss 不提供）。 */
+  readonly totalPhases?: number;
 }
 
 /** 波次進度（S-006），供 HUD 顯示波次、剩餘敵人數與整備倒數。 */
@@ -214,6 +230,44 @@ export interface CoverObstacleSnapshot {
   readonly accentColor?: string;
 }
 
+/** 場上補給（S-007）。座標為核心座標（x、y 水平，z 為底部高度）。 */
+export interface PickupSnapshot {
+  readonly instanceId: string;
+  /** 對應 pickups.json 的 items[].id。 */
+  readonly pickupId: string;
+  readonly kind: PickupKind;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  /** 剩餘存在時間（毫秒，≥ 0）。 */
+  readonly remainingLifetimeMs: number;
+  readonly source: PickupSource;
+  /** 可選：名稱多語系鍵。 */
+  readonly nameKey?: string;
+  /** 可選：佔位視覺。 */
+  readonly visual?: PickupVisual;
+}
+
+/** Boss 專用血條所需的唯讀狀態（S-007）。 */
+export interface BossSnapshot {
+  readonly instanceId: string;
+  readonly enemyId: string;
+  /** Boss 名稱多語系鍵。 */
+  readonly nameKey: string;
+  readonly hp: number;
+  readonly maxHp: number;
+  /** 目前階段，0 為登場階段。由 hp / maxHp 與 phases 閾值決定。 */
+  readonly phaseIndex: number;
+  /** 階段總數（= phases.length + 1）。 */
+  readonly totalPhases: number;
+  /** 可選：目前階段名稱多語系鍵。 */
+  readonly phaseNameKey?: string;
+  /** 目前階段是否為狂暴階段。 */
+  readonly enraged: boolean;
+  /** 目前階段套用後的佔位視覺（敵人 visual 加上階段 visual 覆寫）。 */
+  readonly visual?: EnemyVisual & BossPhaseVisual;
+}
+
 /**
  * 建立遊戲 session 時可注入的 S-006 資料（相容式新增）。
  * 兩者皆省略時，核心維持 S-004 的單場遭遇，且 snapshot().wave 不提供。
@@ -224,6 +278,11 @@ export interface GameSessionOptions {
   readonly arena?: ArenaConfig;
   /** 可選：已通過 WavesConfigSchema 驗證的波次配置（data/configs/waves.json）。 */
   readonly waves?: WavesConfig;
+  /**
+   * 可選：已通過 PickupsConfigSchema 驗證的補給配置（data/configs/pickups.json，S-007）。
+   * 省略時不生成任何補給，行為與 S-006 相同。
+   */
+  readonly pickups?: PickupsConfig;
 }
 
 export interface GameSnapshot {
@@ -278,6 +337,13 @@ export interface GameSnapshot {
   readonly covers?: ReadonlyArray<CoverObstacleSnapshot>;
   /** 可選：目前戰場 ID（S-006，對應 arena.json 的 id）。 */
   readonly arenaId?: string;
+  /** 可選：場上補給（S-007；未提供時視為沒有補給系統或場上沒有補給）。 */
+  readonly pickups?: ReadonlyArray<PickupSnapshot>;
+  /**
+   * 可選：目前存活的 Boss（S-007）。`null` 或未提供表示目前沒有已登場且存活的 Boss，HUD 不顯示 Boss 血條。
+   * 同時有多個 Boss 時，取 instanceId 字典序最小者。
+   */
+  readonly boss?: BossSnapshot | null;
 }
 
 export interface GameEvents {
@@ -354,6 +420,72 @@ export interface GameEvents {
     x: number;
     y: number;
     z?: number;
+  };
+  /** S-007：一個補給出現在場上。座標為核心座標。 */
+  'pickup.spawned': {
+    instanceId: string;
+    pickupId: string;
+    kind: PickupKind;
+    source: PickupSource;
+    x: number;
+    y: number;
+    z: number;
+    sourceInstanceId?: string;
+    supplyPointId?: string;
+  };
+  /** S-007：玩家拾取補給並實際獲得回復。滿血／滿彈而未拾取時不發出。 */
+  'pickup.collected': {
+    instanceId: string;
+    pickupId: string;
+    kind: PickupKind;
+    nameKey?: string;
+    /** medkit：實際回復的 HP（≥ 0）。 */
+    hpRestored?: number;
+    /** 拾取後玩家 HP。 */
+    hp?: number;
+    maxHp?: number;
+    /** ammo_pack：實際補入目前武器彈匣的子彈數（≥ 0）。 */
+    magazineAmmoAdded?: number;
+    /** ammo_pack：實際補入備彈的總子彈數（所有武器合計，≥ 0）。 */
+    reserveAmmoAdded?: number;
+    weaponId?: string;
+  };
+  /** S-007：補給存在時長到期而未被拾取。 */
+  'pickup.expired': {
+    instanceId: string;
+    pickupId: string;
+    kind: PickupKind;
+  };
+  /** S-007：Boss 登場（生成到場上，且登場延遲已結束）。 */
+  'boss.appeared': {
+    instanceId: string;
+    enemyId: string;
+    nameKey: string;
+    waveNumber: number;
+    hp: number;
+    maxHp: number;
+    totalPhases: number;
+    phaseNameKey?: string;
+  };
+  /** S-007：Boss 進入新階段。一次傷害跨過多個閾值時只發出一次，phaseIndex 為最終階段。 */
+  'boss.phase_changed': {
+    instanceId: string;
+    enemyId: string;
+    previousPhaseIndex: number;
+    phaseIndex: number;
+    totalPhases: number;
+    hp: number;
+    maxHp: number;
+    phaseNameKey?: string;
+    enraged: boolean;
+  };
+  /** S-007：Boss 被擊敗。 */
+  'boss.defeated': {
+    instanceId: string;
+    enemyId: string;
+    waveNumber: number;
+    headshot?: boolean;
+    scoreAwarded?: number;
   };
 }
 

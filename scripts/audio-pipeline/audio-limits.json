@@ -1,0 +1,10 @@
+{
+  "weapon":   {"target": -14, "measure": "momentary",  "channels": 1, "format": "wav", "seconds": 4,   "bytes": 800000},
+  "impact":   {"target": -16, "measure": "momentary",  "channels": 1, "format": "wav", "seconds": 5,   "bytes": 1000000},
+  "foley":    {"target": -22, "measure": "momentary",  "channels": 1, "format": "wav", "seconds": 4,   "bytes": 800000},
+  "ui":       {"target": -20, "measure": "momentary",  "channels": 1, "format": "wav", "seconds": 2,   "bytes": 400000},
+  "vehicle":  {"target": -20, "measure": "integrated", "channels": 1, "format": "wav", "seconds": 10,  "bytes": 1100000},
+  "ambience": {"target": -28, "measure": "integrated", "channels": 2, "format": "mp3", "seconds": 120, "bytes": 2500000},
+  "music":    {"target": -20, "measure": "integrated", "channels": 2, "format": "mp3", "seconds": 240, "bytes": 5000000},
+  "voice":    {"target": -18, "measure": "integrated", "channels": 1, "format": "mp3", "seconds": 30,  "bytes": 500000}
+}

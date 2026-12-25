@@ -163,3 +163,6 @@ playwright-report/
 test-results/
 .wrangler/
 .DS_Store
+
+# Raw art & audio pipeline intermediates
+assets/raw/

@@ -9,5 +9,102 @@
     "attackRange": 1.5,
     "attackCooldownMs": 1000,
     "drops": []
+  },
+  {
+    "id": "infantry_rifle",
+    "nameKey": "enemy.infantry_rifle",
+    "hp": 36,
+    "attack": 6,
+    "speed": 2.6,
+    "radius": 0.45,
+    "attackRange": 20,
+    "attackCooldownMs": 1600,
+    "archetype": "infantry",
+    "behavior": {
+      "engagementStyle": "balanced",
+      "preferredRange": 12,
+      "minRange": 6,
+      "maxRange": 20,
+      "burstCount": 3,
+      "burstIntervalMs": 140,
+      "strafeSpeed": 1.2,
+      "coverSeekBias": 0.5,
+      "flankBias": 0.2
+    },
+    "height": 1.7,
+    "headRadius": 0.28,
+    "scoreValue": 100,
+    "visual": {
+      "silhouette": "humanoid",
+      "scale": 1,
+      "primaryColor": "#5b6b4a",
+      "accentColor": "#2f3a26"
+    },
+    "drops": []
+  },
+  {
+    "id": "rusher_breacher",
+    "nameKey": "enemy.rusher_breacher",
+    "hp": 24,
+    "attack": 12,
+    "speed": 5.4,
+    "radius": 0.4,
+    "attackRange": 2,
+    "attackCooldownMs": 900,
+    "archetype": "rusher",
+    "behavior": {
+      "engagementStyle": "rush",
+      "preferredRange": 1.5,
+      "minRange": 0,
+      "maxRange": 6,
+      "burstCount": 1,
+      "burstIntervalMs": 0,
+      "strafeSpeed": 0.8,
+      "coverSeekBias": 0.1,
+      "flankBias": 0.7
+    },
+    "height": 1.65,
+    "headRadius": 0.26,
+    "scoreValue": 120,
+    "visual": {
+      "silhouette": "slim",
+      "scale": 0.95,
+      "primaryColor": "#8a3b2a",
+      "accentColor": "#d9a441",
+      "eyeColor": "#ff4a2a"
+    },
+    "drops": []
+  },
+  {
+    "id": "suppressor_lmg",
+    "nameKey": "enemy.suppressor_lmg",
+    "hp": 60,
+    "attack": 4,
+    "speed": 1.6,
+    "radius": 0.6,
+    "attackRange": 30,
+    "attackCooldownMs": 2600,
+    "archetype": "suppressor",
+    "behavior": {
+      "engagementStyle": "suppress",
+      "preferredRange": 22,
+      "minRange": 14,
+      "maxRange": 32,
+      "burstCount": 6,
+      "burstIntervalMs": 110,
+      "strafeSpeed": 1,
+      "coverSeekBias": 0.85,
+      "flankBias": 0.1
+    },
+    "height": 1.85,
+    "headRadius": 0.3,
+    "scoreValue": 180,
+    "visual": {
+      "silhouette": "bulky",
+      "scale": 1.15,
+      "primaryColor": "#3d4a5c",
+      "accentColor": "#c8b070"
+    },
+    "drops": []
   }
 ]

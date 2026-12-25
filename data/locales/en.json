@@ -39,5 +39,19 @@
   "hud.switch_weapon": "Switch Weapon",
   "hud.reload": "Reload",
   "hud.sprint": "Sprint",
-  "hud.jump": "Jump"
+  "hud.jump": "Jump",
+  "enemy.infantry_rifle": "Rifle Infantry",
+  "enemy.rusher_breacher": "Assault Breacher",
+  "enemy.suppressor_lmg": "Support Gunner",
+  "zone.south_yard": "South Yard",
+  "zone.mid_compound": "Central Compound",
+  "zone.north_depot": "North Depot",
+  "wave.title_1": "Wave 1: Frontline Contact",
+  "wave.title_2": "Wave 2: Flank Assault",
+  "wave.title_3": "Wave 3: Suppressive Fire",
+  "wave.title_4": "Wave 4: All-Out Assault",
+  "hud.wave": "Wave",
+  "hud.wave_remaining": "Enemies left in wave",
+  "hud.intermission": "Intermission",
+  "hud.wave_cleared": "Wave cleared"
 }

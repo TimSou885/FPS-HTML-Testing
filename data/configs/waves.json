@@ -1,0 +1,134 @@
+{
+  "version": 1,
+  "arenaId": "military_outpost",
+  "defaultIntermissionMs": 5000,
+  "victoryCondition": "clear_all_waves",
+  "waves": [
+    {
+      "waveNumber": 1,
+      "id": "wave_1",
+      "titleKey": "wave.title_1",
+      "intermissionMs": 0,
+      "spawns": [
+        {
+          "enemyId": "infantry_rifle",
+          "count": 3,
+          "spawnPointId": "spawn_north_c",
+          "spawnZoneId": "north_depot",
+          "delayMs": 0,
+          "staggerMs": 900
+        }
+      ]
+    },
+    {
+      "waveNumber": 2,
+      "id": "wave_2",
+      "titleKey": "wave.title_2",
+      "intermissionMs": 5000,
+      "spawns": [
+        {
+          "enemyId": "infantry_rifle",
+          "count": 3,
+          "spawnZoneId": "north_depot",
+          "delayMs": 0,
+          "staggerMs": 800
+        },
+        {
+          "enemyId": "rusher_breacher",
+          "count": 1,
+          "spawnPointId": "spawn_mid_w",
+          "spawnZoneId": "mid_compound",
+          "delayMs": 2500,
+          "staggerMs": 0
+        },
+        {
+          "enemyId": "rusher_breacher",
+          "count": 1,
+          "spawnPointId": "spawn_mid_e",
+          "spawnZoneId": "mid_compound",
+          "delayMs": 3200,
+          "staggerMs": 0
+        }
+      ]
+    },
+    {
+      "waveNumber": 3,
+      "id": "wave_3",
+      "titleKey": "wave.title_3",
+      "intermissionMs": 5000,
+      "spawns": [
+        {
+          "enemyId": "infantry_rifle",
+          "count": 3,
+          "spawnZoneId": "north_depot",
+          "delayMs": 0,
+          "staggerMs": 800
+        },
+        {
+          "enemyId": "suppressor_lmg",
+          "count": 1,
+          "spawnPointId": "spawn_north_w",
+          "spawnZoneId": "north_depot",
+          "delayMs": 1500,
+          "staggerMs": 0
+        },
+        {
+          "enemyId": "suppressor_lmg",
+          "count": 1,
+          "spawnPointId": "spawn_north_e",
+          "spawnZoneId": "north_depot",
+          "delayMs": 2200,
+          "staggerMs": 0
+        }
+      ]
+    },
+    {
+      "waveNumber": 4,
+      "id": "wave_4",
+      "titleKey": "wave.title_4",
+      "intermissionMs": 6000,
+      "spawns": [
+        {
+          "enemyId": "suppressor_lmg",
+          "count": 1,
+          "spawnPointId": "spawn_north_w",
+          "spawnZoneId": "north_depot",
+          "delayMs": 0,
+          "staggerMs": 0
+        },
+        {
+          "enemyId": "suppressor_lmg",
+          "count": 1,
+          "spawnPointId": "spawn_north_e",
+          "spawnZoneId": "north_depot",
+          "delayMs": 600,
+          "staggerMs": 0
+        },
+        {
+          "enemyId": "infantry_rifle",
+          "count": 3,
+          "spawnPointId": "spawn_north_c",
+          "spawnZoneId": "north_depot",
+          "delayMs": 1200,
+          "staggerMs": 700
+        },
+        {
+          "enemyId": "rusher_breacher",
+          "count": 1,
+          "spawnPointId": "spawn_south_w",
+          "spawnZoneId": "south_yard",
+          "delayMs": 4000,
+          "staggerMs": 0
+        },
+        {
+          "enemyId": "rusher_breacher",
+          "count": 1,
+          "spawnPointId": "spawn_south_e",
+          "spawnZoneId": "south_yard",
+          "delayMs": 4800,
+          "staggerMs": 0
+        }
+      ]
+    }
+  ]
+}

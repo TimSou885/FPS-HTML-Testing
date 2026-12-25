@@ -117,11 +117,14 @@ describe('S-002 hit detection, damage and defeat', () => {
     const targetId = session.snapshot().enemies?.[0]?.instanceId;
     expect(targetId).toBeTruthy();
 
+    // Aim at torso (z ≈ 0.88) for standard body damage (S-004 pitch=0 hits head zone)
+    session.dispatch({ type: 'player.look', yaw: 0, pitch: -0.09 });
+
     // Shot 1: 30 -> 20
     expect(session.dispatch({ type: 'player.fire' })).toEqual({ ok: true });
     expect(session.snapshot().enemies?.[0]?.hp).toBe(30 - PLAYER_FIRE_DAMAGE);
-    expect(fired[0]).toEqual({ hit: true, instanceId: targetId });
-    expect(damaged[0]).toEqual({
+    expect(fired[0]).toMatchObject({ hit: true, instanceId: targetId });
+    expect(damaged[0]).toMatchObject({
       instanceId: targetId,
       enemyId: 'drone_basic',
       damage: PLAYER_FIRE_DAMAGE,
@@ -161,7 +164,7 @@ describe('S-002 hit detection, damage and defeat', () => {
 
     // Facing +x, pitch 0: misses (8, 4) and ignores (-6, 0) behind player
     expect(session.dispatch({ type: 'player.fire' })).toEqual({ ok: true });
-    expect(fired[0]).toEqual({ hit: false });
+    expect(fired[0]).toMatchObject({ hit: false });
     expect(damaged).toHaveLength(0);
 
     // Aim high over an enemy directly ahead
@@ -172,7 +175,7 @@ describe('S-002 hit detection, damage and defeat', () => {
     high.events.on('player.fired', (e) => highFired.push(e));
     high.session.dispatch({ type: 'player.look', yaw: 0, pitch: 0.6 });
     expect(high.session.dispatch({ type: 'player.fire' })).toEqual({ ok: true });
-    expect(highFired[0]).toEqual({ hit: false });
+    expect(highFired[0]).toMatchObject({ hit: false });
     expect(high.session.snapshot().enemies?.[0]?.hp).toBe(30);
   });
 
@@ -192,6 +195,7 @@ describe('S-002 hit detection, damage and defeat', () => {
     expect(far).toBeDefined();
     expect(near).toBeDefined();
 
+    session.dispatch({ type: 'player.look', yaw: 0, pitch: -0.14 });
     session.dispatch({ type: 'player.fire' });
     expect(damaged).toHaveLength(1);
     expect(damaged[0]?.instanceId).toBe(near?.instanceId);

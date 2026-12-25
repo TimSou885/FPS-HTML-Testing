@@ -10,7 +10,7 @@ import type {
 } from '../../contracts/game';
 import { EventBus } from '../../contracts/runtime/event-bus';
 import { createRng } from '../../contracts/runtime/rng';
-import type { Enemy } from '../../contracts/schemas';
+import type { Enemy, SaveRunState } from '../../contracts/schemas';
 
 /**
  * 固定步長 60 Hz，單次 step() 最多補算 5 步。
@@ -29,8 +29,9 @@ export const PLAYER_FIRE_COOLDOWN_MS = 250;
 export const ENEMY_HEIGHT = 1.7;
 
 const MAX_HP = 100;
+const HALF_PI = Math.PI / 2;
 const PITCH_EPSILON = 1e-3;
-const PITCH_LIMIT = Math.PI / 2 - PITCH_EPSILON;
+const PITCH_LIMIT = HALF_PI - PITCH_EPSILON;
 const TWO_PI = Math.PI * 2;
 const COOLDOWN_EPSILON = 1e-6;
 const RAY_EPSILON = 1e-12;
@@ -64,6 +65,8 @@ export interface GameplaySession extends GameSession {
   interpolationAlpha(): number;
   /** game.start 注入的 seed（未開始時為 0）。 */
   seed(): number;
+  /** 匯出目前單局的可存檔狀態（playing / paused 回傳 SaveRunState，其餘回傳 null）。 */
+  exportRunState(): SaveRunState | null;
   /** 戰鬥與狀態事件匯流排。 */
   readonly events: EventBus<GameEvents>;
 }
@@ -94,6 +97,36 @@ interface ActiveEnemy {
   attackCooldownRemainingMs: number;
 }
 
+interface ValidatedLoadState {
+  readonly seed: number;
+  readonly tick: number;
+  readonly x: number;
+  readonly y: number;
+  readonly z: number;
+  readonly facing: number;
+  readonly pitch: number;
+  readonly playerHp: number;
+  readonly playerMaxHp: number;
+  readonly fireCooldownMs: number;
+  readonly enemies: ActiveEnemy[];
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isNonNegativeInteger(value: unknown): value is number {
+  return isFiniteNumber(value) && Number.isInteger(value) && value >= 0;
+}
+
+function isPositiveInteger(value: unknown): value is number {
+  return isFiniteNumber(value) && Number.isInteger(value) && value > 0;
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -109,6 +142,40 @@ function decrementCooldown(currentMs: number, stepMs: number): number {
   if (currentMs <= 0) return 0;
   const next = currentMs - stepMs;
   return next <= COOLDOWN_EPSILON ? 0 : next;
+}
+
+function createActiveEnemyFromConfig(
+  cfg: Enemy,
+  instanceId: string,
+  x: number,
+  y: number,
+  z: number,
+  hp: number,
+  maxHp: number,
+  attackCooldownRemainingMs: number
+): ActiveEnemy {
+  const radius = cfg.radius ?? DEFAULT_ENEMY_RADIUS;
+  const attackRange = cfg.attackRange ?? DEFAULT_ATTACK_RANGE;
+  const attackCooldownMs = cfg.attackCooldownMs ?? DEFAULT_ATTACK_COOLDOWN_MS;
+  const minSafeDistance = radius + CAMERA_CLEARANCE;
+  const stopDistance =
+    attackRange >= minSafeDistance ? minSafeDistance : attackRange;
+  return {
+    instanceId,
+    enemyId: cfg.id,
+    x,
+    y,
+    z,
+    radius,
+    speed: cfg.speed,
+    attack: cfg.attack,
+    attackRange,
+    attackCooldownMs,
+    stopDistance,
+    hp,
+    maxHp,
+    attackCooldownRemainingMs
+  };
 }
 
 /**
@@ -203,12 +270,13 @@ export function createGameSession(
   let accumulatorMs = 0;
   let x = 0;
   let y = 0;
-  const z = EYE_HEIGHT;
+  let z = EYE_HEIGHT;
   let facing = 0;
   let pitch = 0;
   let moveX = 0;
   let moveY = 0;
   let playerHp = MAX_HP;
+  let playerMaxHp = MAX_HP;
   let fireCooldownMs = 0;
   let enemies: ActiveEnemy[] = [];
 
@@ -219,29 +287,16 @@ export function createGameSession(
       if (!cfg) {
         throw new RangeError(`Unknown enemy config: ${spec.enemyId}`);
       }
-      const radius = cfg.radius ?? DEFAULT_ENEMY_RADIUS;
-      const attackRange = cfg.attackRange ?? DEFAULT_ATTACK_RANGE;
-      const attackCooldownMs =
-        cfg.attackCooldownMs ?? DEFAULT_ATTACK_COOLDOWN_MS;
-      const minSafeDistance = radius + CAMERA_CLEARANCE;
-      const stopDistance =
-        attackRange >= minSafeDistance ? minSafeDistance : attackRange;
-      return {
-        instanceId: `${cfg.id}_${index + 1}`,
-        enemyId: cfg.id,
-        x: spec.x,
-        y: spec.y,
-        z: spec.z ?? 0,
-        radius,
-        speed: cfg.speed,
-        attack: cfg.attack,
-        attackRange,
-        attackCooldownMs,
-        stopDistance,
-        hp: cfg.hp,
-        maxHp: cfg.hp,
-        attackCooldownRemainingMs: 0
-      };
+      return createActiveEnemyFromConfig(
+        cfg,
+        `${cfg.id}_${index + 1}`,
+        spec.x,
+        spec.y,
+        spec.z ?? 0,
+        cfg.hp,
+        cfg.hp,
+        0
+      );
     });
   }
 
@@ -250,11 +305,13 @@ export function createGameSession(
     accumulatorMs = 0;
     x = 0;
     y = 0;
+    z = EYE_HEIGHT;
     facing = 0;
     pitch = 0;
     moveX = 0;
     moveY = 0;
     playerHp = MAX_HP;
+    playerMaxHp = MAX_HP;
     fireCooldownMs = 0;
     outcome = null;
     spawnEnemies(runSeed);
@@ -267,6 +324,128 @@ export function createGameSession(
     moveY = 0;
     accumulatorMs = 0;
     events.emit('game.ended', { result });
+  }
+
+  function validateLoadState(
+    rawState: unknown
+  ): { ok: true; value: ValidatedLoadState } | { ok: false; result: CommandResult } {
+    if (!isPlainRecord(rawState)) {
+      return { ok: false, result: REJECTED };
+    }
+    if (!isNonNegativeInteger(rawState.seed)) {
+      return { ok: false, result: REJECTED };
+    }
+    if (!isNonNegativeInteger(rawState.tick)) {
+      return { ok: false, result: REJECTED };
+    }
+    if (!isFiniteNumber(rawState.fireCooldownMs) || rawState.fireCooldownMs < 0) {
+      return { ok: false, result: REJECTED };
+    }
+    if (!isPlainRecord(rawState.player)) {
+      return { ok: false, result: REJECTED };
+    }
+
+    const p = rawState.player;
+    if (
+      !isFiniteNumber(p.x) ||
+      !isFiniteNumber(p.y) ||
+      !isFiniteNumber(p.z) ||
+      !isFiniteNumber(p.facing) ||
+      !isFiniteNumber(p.pitch)
+    ) {
+      return { ok: false, result: REJECTED };
+    }
+    if (p.pitch <= -HALF_PI || p.pitch >= HALF_PI) {
+      return { ok: false, result: REJECTED };
+    }
+    if (
+      !isPositiveInteger(p.hp) ||
+      !isPositiveInteger(p.maxHp) ||
+      p.hp > p.maxHp
+    ) {
+      return { ok: false, result: REJECTED };
+    }
+
+    if (!Array.isArray(rawState.enemies)) {
+      return { ok: false, result: REJECTED };
+    }
+
+    const nextEnemies: ActiveEnemy[] = [];
+    const seenInstanceIds = new Set<string>();
+
+    for (const rawEnemy of rawState.enemies) {
+      if (!isPlainRecord(rawEnemy)) {
+        return { ok: false, result: REJECTED };
+      }
+      if (
+        typeof rawEnemy.instanceId !== 'string' ||
+        rawEnemy.instanceId.trim().length === 0
+      ) {
+        return { ok: false, result: REJECTED };
+      }
+      if (seenInstanceIds.has(rawEnemy.instanceId)) {
+        return { ok: false, result: REJECTED };
+      }
+      seenInstanceIds.add(rawEnemy.instanceId);
+
+      if (
+        typeof rawEnemy.enemyId !== 'string' ||
+        rawEnemy.enemyId.trim().length === 0
+      ) {
+        return { ok: false, result: REJECTED };
+      }
+      const cfg = configById.get(rawEnemy.enemyId);
+      if (!cfg) {
+        return { ok: false, result: NOT_FOUND };
+      }
+
+      if (
+        !isFiniteNumber(rawEnemy.x) ||
+        !isFiniteNumber(rawEnemy.y) ||
+        !isFiniteNumber(rawEnemy.z) ||
+        !isFiniteNumber(rawEnemy.attackCooldownRemainingMs) ||
+        rawEnemy.attackCooldownRemainingMs < 0
+      ) {
+        return { ok: false, result: REJECTED };
+      }
+      if (
+        !isPositiveInteger(rawEnemy.hp) ||
+        !isPositiveInteger(rawEnemy.maxHp) ||
+        rawEnemy.hp > rawEnemy.maxHp
+      ) {
+        return { ok: false, result: REJECTED };
+      }
+
+      nextEnemies.push(
+        createActiveEnemyFromConfig(
+          cfg,
+          rawEnemy.instanceId,
+          rawEnemy.x,
+          rawEnemy.y,
+          rawEnemy.z,
+          rawEnemy.hp,
+          rawEnemy.maxHp,
+          rawEnemy.attackCooldownRemainingMs
+        )
+      );
+    }
+
+    return {
+      ok: true,
+      value: {
+        seed: rawState.seed >>> 0,
+        tick: rawState.tick,
+        x: p.x,
+        y: p.y,
+        z: p.z,
+        facing: normalizeAngle(p.facing),
+        pitch: clamp(p.pitch, -PITCH_LIMIT, PITCH_LIMIT),
+        playerHp: p.hp,
+        playerMaxHp: p.maxHp,
+        fireCooldownMs: rawState.fireCooldownMs,
+        enemies: nextEnemies
+      }
+    };
   }
 
   function integratePlayer(): void {
@@ -319,7 +498,7 @@ export function createGameSession(
         events.emit('player.damaged', {
           damage,
           hp: playerHp,
-          maxHp: MAX_HP,
+          maxHp: playerMaxHp,
           sourceInstanceId: enemy.instanceId
         });
         if (playerHp === 0) {
@@ -433,6 +612,43 @@ export function createGameSession(
         phase = 'playing';
         return OK;
       }
+      case 'game.restart': {
+        if (phase !== 'paused' && phase !== 'game-over') return INVALID_STATE;
+        if (command.seed !== undefined) {
+          if (
+            !Number.isFinite(command.seed) ||
+            !Number.isInteger(command.seed)
+          ) {
+            return REJECTED;
+          }
+          seed = command.seed >>> 0;
+        }
+        resetState(seed);
+        phase = 'playing';
+        return OK;
+      }
+      case 'game.load': {
+        const validated = validateLoadState(command.state);
+        if (!validated.ok) return validated.result;
+        const next = validated.value;
+        seed = next.seed;
+        tick = next.tick;
+        accumulatorMs = 0;
+        x = next.x;
+        y = next.y;
+        z = next.z;
+        facing = next.facing;
+        pitch = next.pitch;
+        moveX = 0;
+        moveY = 0;
+        playerHp = next.playerHp;
+        playerMaxHp = next.playerMaxHp;
+        fireCooldownMs = next.fireCooldownMs;
+        enemies = next.enemies;
+        outcome = null;
+        phase = 'playing';
+        return OK;
+      }
       case 'player.move': {
         if (phase !== 'playing') return INVALID_STATE;
         if (!Number.isFinite(command.x) || !Number.isFinite(command.y)) {
@@ -502,7 +718,7 @@ export function createGameSession(
         facing,
         pitch,
         hp: playerHp,
-        maxHp: MAX_HP
+        maxHp: playerMaxHp
       }),
       inventory: Object.freeze([]),
       enemies: frozenEnemies,
@@ -511,10 +727,44 @@ export function createGameSession(
     });
   }
 
+  function exportRunState(): SaveRunState | null {
+    if (phase !== 'playing' && phase !== 'paused') return null;
+    const exportedEnemies = enemies.map((enemy) =>
+      Object.freeze({
+        instanceId: enemy.instanceId,
+        enemyId: enemy.enemyId,
+        x: enemy.x,
+        y: enemy.y,
+        z: enemy.z,
+        hp: enemy.hp,
+        maxHp: enemy.maxHp,
+        attackCooldownRemainingMs: enemy.attackCooldownRemainingMs
+      })
+    );
+    Object.freeze(exportedEnemies);
+    const exported: SaveRunState = {
+      seed,
+      tick,
+      player: Object.freeze({
+        x,
+        y,
+        z,
+        facing,
+        pitch,
+        hp: playerHp,
+        maxHp: playerMaxHp
+      }),
+      fireCooldownMs,
+      enemies: exportedEnemies
+    };
+    return Object.freeze(exported);
+  }
+
   return {
     dispatch,
     step,
     snapshot,
+    exportRunState,
     interpolationAlpha: () =>
       phase === 'playing' ? clamp(accumulatorMs / fixedStepMs, 0, 1) : 0,
     seed: () => seed,

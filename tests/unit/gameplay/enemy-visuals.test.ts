@@ -127,3 +127,118 @@ describe('S-002 enemy 3D visuals', () => {
     expect(() => visuals.dispose()).not.toThrow();
   });
 });
+
+describe('S-003 enemy visuals sync & cleanup on restart, load, pause, and reset', () => {
+  function makePhaseSnapshot(
+    phase: GameSnapshot['phase'],
+    tick: number,
+    enemies: ReadonlyArray<EnemySnapshot>
+  ): GameSnapshot {
+    return Object.freeze({
+      tick,
+      phase,
+      player: Object.freeze({
+        x: 0,
+        y: 0,
+        z: 1.6,
+        facing: 0,
+        pitch: 0,
+        hp: 100,
+        maxHp: 100
+      }),
+      inventory: Object.freeze([]),
+      enemies: Object.freeze(enemies),
+      outcome: phase === 'game-over' ? 'won' : null,
+      fireCooldownMs: 0
+    });
+  }
+
+  const e1: EnemySnapshot = {
+    instanceId: 'e1',
+    enemyId: 'drone_basic',
+    x: 5,
+    y: 0,
+    z: 0,
+    radius: 0.6,
+    hp: 30,
+    maxHp: 30
+  };
+  const e2: EnemySnapshot = {
+    instanceId: 'e2',
+    enemyId: 'drone_basic',
+    x: 8,
+    y: 2,
+    z: 0,
+    radius: 0.6,
+    hp: 30,
+    maxHp: 30
+  };
+
+  it('clears active and in-flight dying meshes cleanly on restart (tick reset) without ghost meshes', () => {
+    const scene = new Scene();
+    const visuals = createEnemyVisuals(scene);
+
+    visuals.sync(makePhaseSnapshot('playing', 10, [e1, e2]), 16);
+    expect(visuals.activeCount()).toBe(2);
+    // Defeat e2 -> enters dying list
+    visuals.sync(makePhaseSnapshot('playing', 11, [e1]), 16);
+    expect(visuals.activeCount()).toBe(1);
+    expect(visuals.dyingCount()).toBe(1);
+    expect(scene.children).toHaveLength(2);
+
+    // game.restart resets tick to 0 with fresh enemies
+    visuals.sync(makePhaseSnapshot('playing', 0, [e1, e2]), 16);
+    expect(visuals.activeCount()).toBe(2);
+    expect(visuals.dyingCount()).toBe(0);
+    expect(scene.children).toHaveLength(2);
+    expect(visuals.isFlashing('e1')).toBe(false);
+    visuals.dispose();
+  });
+
+  it('clears old enemies cleanly on game.load forward tick jump without fake defeat or fake hit-flash', () => {
+    const scene = new Scene();
+    const visuals = createEnemyVisuals(scene);
+
+    // Currently at tick 2 with e1 (hp 30) and e2 (hp 30)
+    visuals.sync(makePhaseSnapshot('playing', 2, [e1, e2]), 16);
+    expect(visuals.activeCount()).toBe(2);
+
+    // Load a later save at tick 50 where only e1 exists with lower hp 20
+    visuals.sync(makePhaseSnapshot('playing', 50, [{ ...e1, hp: 20 }]), 16);
+    expect(visuals.activeCount()).toBe(1);
+    expect(visuals.dyingCount()).toBe(0);
+    expect(visuals.isFlashing('e1')).toBe(false);
+    expect(scene.children).toHaveLength(1);
+    visuals.dispose();
+  });
+
+  it('clears in-flight dying meshes when transitioning from game-over to playing and freezes animations while paused', () => {
+    const scene = new Scene();
+    const visuals = createEnemyVisuals(scene);
+
+    visuals.sync(makePhaseSnapshot('playing', 5, [e1]), 16);
+    visuals.sync(makePhaseSnapshot('playing', 6, [{ ...e1, hp: 20 }]), 16);
+    expect(visuals.isFlashing('e1')).toBe(true);
+
+    // Pause freezes hit-flash timer even if frameDeltaMs is large
+    visuals.sync(makePhaseSnapshot('paused', 6, [{ ...e1, hp: 20 }]), ENEMY_HIT_FLASH_MS * 3);
+    expect(visuals.isFlashing('e1')).toBe(true);
+
+    // Transition to game-over with enemy defeated -> dying starts
+    visuals.sync(makePhaseSnapshot('game-over', 7, []), 16);
+    expect(visuals.dyingCount()).toBe(1);
+
+    // Restart/load from game-over -> playing clears dying immediately
+    visuals.sync(makePhaseSnapshot('playing', 7, [e2]), 16);
+    expect(visuals.activeCount()).toBe(1);
+    expect(visuals.dyingCount()).toBe(0);
+    expect(scene.children).toHaveLength(1);
+
+    // Explicit reset() clears everything immediately
+    visuals.reset();
+    expect(visuals.activeCount()).toBe(0);
+    expect(visuals.dyingCount()).toBe(0);
+    expect(scene.children).toHaveLength(0);
+    visuals.dispose();
+  });
+});

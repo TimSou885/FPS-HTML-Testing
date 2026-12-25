@@ -11,12 +11,13 @@ import type { EnemySnapshot, GameSnapshot } from '../contracts/game';
 import { coreToThree } from './coords';
 
 /**
- * S-002 程序化敵人 3D 佔位視覺（依 docs/ART_GUIDE.md）。
+ * S-002 / S-003 程序化敵人 3D 佔位視覺（依 docs/ART_GUIDE.md）。
  * - 軀幹：CapsuleGeometry 深洋紅 #C2185B，水平半徑嚴格對齊 EnemySnapshot.radius。
  * - 頭部標記：SphereGeometry 亮粉紅 #FF4FA3（含少量 emissive）。
  * - 底座環：TorusGeometry 亮粉紅 #FF4FA3，半徑對齊 EnemySnapshot.radius。
  * - 受擊閃白：切換共用高明度閃白材質（#FFFFFF / emissive #FFF36A），持續 100 ms。
  * - 擊敗回饋：縮小並淡出 200 ms 後移除並釋放獨立克隆材質。
+ * - S-003：重開、讀檔或階段重置時立即清空活動與擊敗殘影並釋放資源，paused 階段凍結視覺計時。
  */
 
 export const ENEMY_VISUAL_HEIGHT = 1.7;
@@ -28,6 +29,8 @@ const UNIT_CAPSULE_HEIGHT = UNIT_CAPSULE_LENGTH + 2;
 const HEAD_RADIUS = 0.28;
 const HEAD_Y = ENEMY_VISUAL_HEIGHT - HEAD_RADIUS * 0.8;
 const RING_TUBE = 0.06;
+/** 單幀正常補算上限為 5 步；超過此值視為讀檔或外部跳轉，直接清空重建。 */
+const MAX_CONTINUOUS_TICK_JUMP = 10;
 
 interface ActiveEntry {
   readonly group: Group;
@@ -46,6 +49,7 @@ interface DyingEntry {
 
 export interface EnemyVisuals {
   sync(snapshot: GameSnapshot, frameDeltaMs: number): void;
+  reset(): void;
   activeCount(): number;
   dyingCount(): number;
   isFlashing(instanceId: string): boolean;
@@ -77,6 +81,7 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
   const active = new Map<string, ActiveEntry>();
   const dying: DyingEntry[] = [];
   let lastTick = -1;
+  let lastPhase: GameSnapshot['phase'] | null = null;
   let disposed = false;
 
   function createEntry(enemy: EnemySnapshot): ActiveEntry {
@@ -123,6 +128,14 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
       scene.remove(entry.group);
     }
     active.clear();
+  }
+
+  function reset(): void {
+    if (disposed) return;
+    clearActive();
+    clearDying();
+    lastTick = -1;
+    lastPhase = null;
   }
 
   function applyPositionAndRadius(
@@ -178,15 +191,28 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
 
   function sync(snapshot: GameSnapshot, frameDeltaMs: number): void {
     if (disposed) return;
-    const dtMs =
+    const rawDtMs =
       Number.isFinite(frameDeltaMs) && frameDeltaMs > 0 ? frameDeltaMs : 0;
+    const dtMs = snapshot.phase === 'paused' ? 0 : rawDtMs;
 
-    // 遊戲重置（tick 倒退）時立即清空，不播放擊敗殘影。
-    if (lastTick >= 0 && snapshot.tick < lastTick) {
+    const isPhaseRestartOrLoad =
+      lastPhase !== null &&
+      (lastPhase === 'title' || lastPhase === 'game-over') &&
+      snapshot.phase === 'playing';
+    const isTickDiscontinuity =
+      lastTick >= 0 &&
+      (snapshot.tick < lastTick ||
+        snapshot.tick - lastTick > MAX_CONTINUOUS_TICK_JUMP);
+    const isTitleReset =
+      snapshot.phase === 'title' && (active.size > 0 || dying.length > 0);
+
+    // 重開、讀檔或切回主選單時立即清空，不播放假擊敗殘影或殘留閃白。
+    if (isPhaseRestartOrLoad || isTickDiscontinuity || isTitleReset) {
       clearActive();
       clearDying();
     }
     lastTick = snapshot.tick;
+    lastPhase = snapshot.phase;
 
     const enemies = snapshot.enemies ?? [];
     const seen = new Set<string>();
@@ -200,10 +226,13 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
       } else if (enemy.hp < entry.lastHp) {
         entry.flashRemainingMs = ENEMY_HIT_FLASH_MS;
         setFlash(entry, true);
+      } else if (enemy.hp > entry.lastHp && entry.flashRemainingMs > 0) {
+        entry.flashRemainingMs = 0;
+        setFlash(entry, false);
       }
       entry.lastHp = enemy.hp;
 
-      if (entry.flashRemainingMs > 0) {
+      if (entry.flashRemainingMs > 0 && dtMs > 0) {
         entry.flashRemainingMs = Math.max(0, entry.flashRemainingMs - dtMs);
         if (entry.flashRemainingMs === 0) {
           setFlash(entry, false);
@@ -220,7 +249,9 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
       }
     }
 
-    updateDying(dtMs);
+    if (dtMs > 0) {
+      updateDying(dtMs);
+    }
   }
 
   function dispose(): void {
@@ -239,6 +270,7 @@ export function createEnemyVisuals(scene: Scene): EnemyVisuals {
 
   return {
     sync,
+    reset,
     activeCount: () => active.size,
     dyingCount: () => dying.length,
     isFlashing: (instanceId: string) =>

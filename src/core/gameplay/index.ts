@@ -23,3 +23,13 @@ export type {
 } from './session';
 export { resolveEnemiesConfig } from './enemies-config';
 export { DEFAULT_WEAPONS_CONFIG } from './weapons';
+export {
+  buildBossSnapshot,
+  computeBossEffectiveDamage,
+  deriveBossPhaseIndex
+} from './boss';
+export {
+  hashToUnitFloat,
+  resolvePickupsConfig,
+  validatePickupsAgainstArena
+} from './pickups';

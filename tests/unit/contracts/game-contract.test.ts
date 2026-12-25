@@ -4,9 +4,22 @@ import type {
   GameCommand,
   GameEvents,
   GameOutcome,
+  GameSession,
   GameSnapshot
 } from '../../../src/contracts/game';
-import { EnemySchema } from '../../../src/contracts/schemas';
+import {
+  EnemySchema,
+  SaveRunStateSchema,
+  SaveV1Schema,
+  type SaveRunState,
+  type SaveV1
+} from '../../../src/contracts/schemas';
+import {
+  CURRENT_SAVE_SCHEMA_VERSION,
+  parseSaveJson,
+  serializeSave,
+  type SaveStore
+} from '../../../src/contracts/save';
 
 describe('S-001 contract', () => {
   it('accepts player.look with yaw and pitch', () => {
@@ -115,5 +128,145 @@ describe('S-002 contract', () => {
       drops: []
     });
     expect(badSprite.success).toBe(false);
+  });
+});
+
+describe('S-003 contract', () => {
+  const sampleRun: SaveRunState = {
+    seed: 2026,
+    tick: 120,
+    player: {
+      x: 1.5,
+      y: -2.25,
+      z: 1.7,
+      facing: 0.75,
+      pitch: -0.1,
+      hp: 80,
+      maxHp: 100
+    },
+    fireCooldownMs: 125,
+    enemies: [
+      {
+        instanceId: 'drone_basic_1',
+        enemyId: 'drone_basic',
+        x: 4,
+        y: -5,
+        z: 1.2,
+        hp: 20,
+        maxHp: 30,
+        attackCooldownRemainingMs: 400
+      }
+    ]
+  };
+
+  it('defines game.restart, game.load and optional GameSession.exportRunState', () => {
+    const restartDefault: GameCommand = { type: 'game.restart' };
+    const restartSeeded: GameCommand = { type: 'game.restart', seed: 42 };
+    const loadCmd: GameCommand = { type: 'game.load', state: sampleRun };
+
+    expect(restartDefault.type).toBe('game.restart');
+    expect(restartSeeded).toEqual({ type: 'game.restart', seed: 42 });
+    expect(loadCmd.type).toBe('game.load');
+
+    expectTypeOf<Extract<GameCommand, { type: 'game.restart' }>>().toEqualTypeOf<{
+      type: 'game.restart';
+      seed?: number;
+    }>();
+    expectTypeOf<Extract<GameCommand, { type: 'game.load' }>>().toEqualTypeOf<{
+      type: 'game.load';
+      state: SaveRunState;
+    }>();
+    expectTypeOf<GameSession['exportRunState']>().toEqualTypeOf<
+      (() => SaveRunState | null) | undefined
+    >();
+    expectTypeOf<SaveStore['hasRawSave']>().toEqualTypeOf<() => boolean>();
+  });
+
+  it('keeps legacy SaveV1 without run backward compatible', () => {
+    const legacyRaw = JSON.stringify({
+      schemaVersion: 1,
+      gameVersion: '0.1.0',
+      updatedAt: '2026-12-25T05:00:00.000Z',
+      player: { level: 1, gold: 0 },
+      inventory: []
+    });
+
+    const parsed = parseSaveJson(legacyRaw);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.save.schemaVersion).toBe(CURRENT_SAVE_SCHEMA_VERSION);
+      expect(parsed.save.run).toBeUndefined();
+    }
+  });
+
+  it('serializes and parses SaveV1 with S-003 run state', () => {
+    const save: SaveV1 = {
+      schemaVersion: 1,
+      gameVersion: '0.1.0',
+      updatedAt: '2026-12-25T06:00:00.000Z',
+      player: { level: 1, gold: 0 },
+      inventory: [],
+      run: sampleRun
+    };
+
+    const serialized = serializeSave(save);
+    expect(serialized.ok).toBe(true);
+    if (!serialized.ok) return;
+
+    const parsed = parseSaveJson(serialized.raw);
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.save.run).toEqual(sampleRun);
+    }
+  });
+
+  it('rejects corrupt JSON, unsupported versions and invalid run states with explicit codes', () => {
+    const badJson = parseSaveJson('{"schemaVersion": 1, ');
+    expect(badJson.ok).toBe(false);
+    if (!badJson.ok) expect(badJson.code).toBe('INVALID_JSON');
+
+    const badVersion = parseSaveJson(
+      JSON.stringify({
+        schemaVersion: 99,
+        gameVersion: '0.1.0',
+        updatedAt: '2026-12-25T06:00:00.000Z',
+        player: { level: 1, gold: 0 },
+        inventory: []
+      })
+    );
+    expect(badVersion.ok).toBe(false);
+    if (!badVersion.ok) expect(badVersion.code).toBe('UNSUPPORTED_VERSION');
+
+    const hpOverflow = SaveRunStateSchema.safeParse({
+      ...sampleRun,
+      player: { ...sampleRun.player, hp: 120, maxHp: 100 }
+    });
+    expect(hpOverflow.success).toBe(false);
+
+    const deadPlayer = SaveRunStateSchema.safeParse({
+      ...sampleRun,
+      player: { ...sampleRun.player, hp: 0, maxHp: 100 }
+    });
+    expect(deadPlayer.success).toBe(false);
+
+    const extraField = SaveV1Schema.safeParse({
+      schemaVersion: 1,
+      gameVersion: '0.1.0',
+      updatedAt: '2026-12-25T06:00:00.000Z',
+      player: { level: 1, gold: 0 },
+      inventory: [],
+      unexpected: true
+    });
+    expect(extraField.success).toBe(false);
+
+    const badSerialize = serializeSave({
+      schemaVersion: 1,
+      gameVersion: '0.1.0',
+      updatedAt: 'not-a-datetime',
+      player: { level: 1, gold: 0 },
+      inventory: []
+    });
+    expect(badSerialize.ok).toBe(false);
+    if (!badSerialize.ok) expect(badSerialize.code).toBe('INVALID_SCHEMA');
   });
 });

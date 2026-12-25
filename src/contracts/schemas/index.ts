@@ -50,6 +50,35 @@ export const LevelSchema = z.strictObject({
 
 export const LocaleSchema = z.record(z.string(), z.string().min(1));
 
+export const SaveEnemySchema = z.strictObject({
+  instanceId: z.string().min(1),
+  enemyId: IdSchema,
+  x: z.number().finite(),
+  y: z.number().finite(),
+  z: z.number().finite(),
+  hp: z.number().int().positive(),
+  maxHp: z.number().int().positive(),
+  attackCooldownRemainingMs: z.number().finite().nonnegative()
+}).refine((enemy) => enemy.hp <= enemy.maxHp, 'enemy hp 不可大於 maxHp');
+
+export const SavePlayerRunSchema = z.strictObject({
+  x: z.number().finite(),
+  y: z.number().finite(),
+  z: z.number().finite(),
+  facing: z.number().finite(),
+  pitch: z.number().finite(),
+  hp: z.number().int().positive(),
+  maxHp: z.number().int().positive()
+}).refine((player) => player.hp <= player.maxHp, 'player hp 不可大於 maxHp');
+
+export const SaveRunStateSchema = z.strictObject({
+  seed: z.number().int().nonnegative(),
+  tick: z.number().int().nonnegative(),
+  player: SavePlayerRunSchema,
+  fireCooldownMs: z.number().finite().nonnegative(),
+  enemies: z.array(SaveEnemySchema)
+});
+
 export const SaveV1Schema = z.strictObject({
   schemaVersion: z.literal(1),
   gameVersion: z.string().min(1),
@@ -61,10 +90,15 @@ export const SaveV1Schema = z.strictObject({
   inventory: z.array(z.strictObject({
     itemId: IdSchema,
     quantity: z.number().int().positive()
-  }))
+  })),
+  /** 可選：S-003 單局實時狀態（相容既有不含 run 的 SaveV1 舊檔）。 */
+  run: SaveRunStateSchema.optional()
 });
 
 export type Item = z.infer<typeof ItemSchema>;
 export type Enemy = z.infer<typeof EnemySchema>;
 export type Level = z.infer<typeof LevelSchema>;
+export type SaveEnemy = z.infer<typeof SaveEnemySchema>;
+export type SavePlayerRun = z.infer<typeof SavePlayerRunSchema>;
+export type SaveRunState = z.infer<typeof SaveRunStateSchema>;
 export type SaveV1 = z.infer<typeof SaveV1Schema>;

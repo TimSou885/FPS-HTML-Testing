@@ -17,6 +17,13 @@ export type GameCommand =
    * - 非有限數值以 `REJECTED` 拒絕。只在 `playing` 階段生效，其他階段回傳 `INVALID_STATE`。
    */
   | { type: 'player.look'; yaw: number; pitch: number }
+  /**
+   * 第一人稱開槍（S-002）。
+   * - 由核心依玩家目前位置、`facing` 與 `pitch` 判定命中，不接收外部座標。
+   * - 只在 `playing` 階段生效，其他階段回傳 `INVALID_STATE`。
+   * - 開火冷卻中回傳 `REJECTED`。合法開火（無論是否命中）回傳 `{ ok: true }`。
+   */
+  | { type: 'player.fire' }
   | { type: 'inventory.use'; itemId: string };
 
 export type CommandResult =
@@ -25,6 +32,25 @@ export type CommandResult =
       ok: false;
       code: 'INVALID_STATE' | 'NOT_FOUND' | 'INSUFFICIENT' | 'REJECTED';
     };
+
+export type GameOutcome = 'won' | 'lost';
+
+export interface EnemySnapshot {
+  /** 場上敵人實體唯一識別碼。 */
+  readonly instanceId: string;
+  /** 對應 `data/configs/enemies.json` 的敵人種類 ID。 */
+  readonly enemyId: string;
+  /** 水平面上的位置（核心座標）。 */
+  readonly x: number;
+  /** 水平面上的位置（核心座標）。 */
+  readonly y: number;
+  /** 高度（核心座標 z，渲染層自行對應 Three.js Y 軸向上）。 */
+  readonly z: number;
+  /** 受擊與接觸半徑（世界單位，大於 0）。 */
+  readonly radius: number;
+  readonly hp: number;
+  readonly maxHp: number;
+}
 
 export interface GameSnapshot {
   readonly tick: number;
@@ -46,12 +72,41 @@ export interface GameSnapshot {
   readonly inventory: ReadonlyArray<
     Readonly<{ itemId: string; quantity: number }>
   >;
+  /** 場上存活敵人列表（S-002，相容式新增；未提供時視為空陣列）。 */
+  readonly enemies?: ReadonlyArray<EnemySnapshot>;
+  /** 勝敗結果（S-002，相容式新增；進行中為 `null` 或未提供，`game-over` 時為 `'won'` 或 `'lost'`）。 */
+  readonly outcome?: GameOutcome | null;
+  /** 距離下次可開火的剩餘冷卻毫秒數（≥ 0，S-002，相容式新增；未提供時視為 0）。 */
+  readonly fireCooldownMs?: number;
 }
 
 export interface GameEvents {
-  'enemy.defeated': { enemyId: string; x: number; y: number };
+  'enemy.defeated': {
+    enemyId: string;
+    x: number;
+    y: number;
+    z?: number;
+    instanceId?: string;
+  };
+  'enemy.damaged': {
+    instanceId: string;
+    enemyId: string;
+    damage: number;
+    hp: number;
+    maxHp: number;
+  };
+  'player.fired': {
+    hit: boolean;
+    instanceId?: string;
+  };
+  'player.damaged': {
+    damage: number;
+    hp: number;
+    maxHp: number;
+    sourceInstanceId?: string;
+  };
   'inventory.changed': { itemId: string; quantity: number };
-  'game.ended': { result: 'won' | 'lost' };
+  'game.ended': { result: GameOutcome };
 }
 
 export interface GameSession {

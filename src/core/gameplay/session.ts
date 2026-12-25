@@ -1,17 +1,24 @@
 import enemiesData from '../../../data/configs/enemies.json';
 import type {
+  ArenaConfig,
   CommandResult,
+  EnemyArchetype,
+  EnemyAttackState,
   EnemySnapshot,
+  EnemyVisual,
   FireTrigger,
   GameCommand,
   GameEvents,
   GameOutcome,
   GameSession,
+  GameSessionOptions,
   GameSnapshot,
   HitZone,
   HitmarkerKind,
   HitmarkerSnapshot,
   PlayerWeaponSnapshot,
+  WavePhase,
+  WavesConfig,
   WeaponSlotSnapshot
 } from '../../contracts/game';
 import { EventBus } from '../../contracts/runtime/event-bus';
@@ -21,6 +28,28 @@ import type {
   SaveRunState,
   WeaponsConfig
 } from '../../contracts/schemas';
+import { resolveEnemiesConfig } from './enemies-config';
+import {
+  deriveEnemyAttackState,
+  resolveEnemyBehavior,
+  stepEnemyAi,
+  type ResolvedEnemyBehavior
+} from './ai';
+import {
+  findClosestBlockingCoverT,
+  resolveArenaConfig,
+  resolveHorizontalMovement,
+  type ResolvedArena
+} from './cover';
+import {
+  buildWavePendingSpawns,
+  buildWaveSnapshot,
+  countWaveEnemies,
+  getWaveIntermissionMs,
+  validateWavesConfig,
+  type PendingSpawnEntry,
+  type WaveRuntimeState
+} from './waves';
 import {
   DEFAULT_PISTOL_COOLDOWN_MS,
   DEFAULT_PISTOL_DAMAGE,
@@ -73,6 +102,8 @@ const DEFAULT_ATTACK_RANGE = 1.5;
 const DEFAULT_ATTACK_COOLDOWN_MS = 1000;
 /** 鏡頭前安全停步餘裕，避免敵人穿模進入近裁面（near = 0.1）。 */
 const CAMERA_CLEARANCE = 0.6;
+/** 玩家水平碰撞半徑（S-006 掩體碰撞）。 */
+export const PLAYER_RADIUS = 0.4;
 
 /** 後座力與準星擴散回正參數（弧度／秒與上限）。 */
 const MAX_RECOIL_PITCH = 0.25;
@@ -87,7 +118,7 @@ const SCORE_HEADSHOT_HIT = 25;
 const SCORE_KILL_BONUS = 100;
 const SCORE_HEADSHOT_KILL_BONUS = 150;
 
-const DEFAULT_ENEMY_CONFIGS: ReadonlyArray<Enemy> = enemiesData;
+const DEFAULT_ENEMY_CONFIGS: ReadonlyArray<Enemy> = resolveEnemiesConfig(enemiesData);
 
 const OK: CommandResult = Object.freeze({ ok: true });
 const INVALID_STATE: CommandResult = Object.freeze({
@@ -116,7 +147,7 @@ export interface GameplaySession extends GameSession {
   readonly events: EventBus<GameEvents>;
 }
 
-export interface GameplaySessionOptions {
+export interface GameplaySessionOptions extends GameSessionOptions {
   readonly fixedStepMs?: number;
   readonly maxStepsPerAdvance?: number;
   readonly moveSpeed?: number;
@@ -125,24 +156,41 @@ export interface GameplaySessionOptions {
   readonly initialEnemies?: ReadonlyArray<EnemySpawnSpec>;
   /** 可選：S-004 武器設定表；省略時使用內建雙武器預設。 */
   readonly weapons?: WeaponsConfig;
+  /** 可選：S-006 戰場配置（data/configs/arena.json）。 */
+  readonly arena?: ArenaConfig;
+  /** 可選：S-006 波次配置（data/configs/waves.json）。 */
+  readonly waves?: WavesConfig;
 }
 
 interface ActiveEnemy {
   readonly instanceId: string;
   readonly enemyId: string;
+  readonly nameKey: string;
+  readonly archetype: EnemyArchetype;
+  readonly visual?: EnemyVisual;
+  readonly spawnPointId?: string;
   x: number;
   y: number;
   z: number;
   readonly radius: number;
+  readonly height: number;
   readonly headHeight: number;
+  readonly headRadius: number;
+  readonly scoreValue?: number;
   readonly speed: number;
   readonly attack: number;
   readonly attackRange: number;
   readonly attackCooldownMs: number;
   readonly stopDistance: number;
+  readonly behavior: ResolvedEnemyBehavior;
   hp: number;
   readonly maxHp: number;
   attackCooldownRemainingMs: number;
+  attackState: EnemyAttackState;
+  burstRemaining: number;
+  burstTimerMs: number;
+  strafeDir: 1 | -1;
+  strafeTimerMs: number;
   lastHitZone?: HitZone;
 }
 
@@ -167,6 +215,7 @@ interface ValidatedLoadState {
   readonly combo: number;
   readonly maxCombo: number;
   readonly comboTimerMs: number;
+  readonly wave: WaveRuntimeState | null;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -212,6 +261,14 @@ function decrementCooldown(currentMs: number, stepMs: number): number {
   return next <= COOLDOWN_EPSILON ? 0 : next;
 }
 
+function initialStrafeDirFromId(instanceId: string): 1 | -1 {
+  let hash = 0;
+  for (let i = 0; i < instanceId.length; i += 1) {
+    hash = (hash * 31 + instanceId.charCodeAt(i)) | 0;
+  }
+  return (hash & 1) === 0 ? 1 : -1;
+}
+
 function createActiveEnemyFromConfig(
   cfg: Enemy,
   instanceId: string,
@@ -220,30 +277,51 @@ function createActiveEnemyFromConfig(
   z: number,
   hp: number,
   maxHp: number,
-  attackCooldownRemainingMs: number
+  attackCooldownRemainingMs: number,
+  spawnPointId?: string
 ): ActiveEnemy {
   const radius = cfg.radius ?? DEFAULT_ENEMY_RADIUS;
+  const height = cfg.height ?? ENEMY_HEIGHT;
+  const headRadius = cfg.headRadius ?? ENEMY_HEAD_RADIUS;
+  const headHeight =
+    cfg.height !== undefined
+      ? Math.max(0.2, height - headRadius * 0.8)
+      : ENEMY_HEAD_HEIGHT;
   const attackRange = cfg.attackRange ?? DEFAULT_ATTACK_RANGE;
   const attackCooldownMs = cfg.attackCooldownMs ?? DEFAULT_ATTACK_COOLDOWN_MS;
   const minSafeDistance = radius + CAMERA_CLEARANCE;
   const stopDistance =
     attackRange >= minSafeDistance ? minSafeDistance : attackRange;
+  const behavior = resolveEnemyBehavior(cfg.behavior, attackRange);
   return {
     instanceId,
     enemyId: cfg.id,
+    nameKey: cfg.nameKey,
+    archetype: cfg.archetype ?? 'infantry',
+    ...(cfg.visual !== undefined ? { visual: Object.freeze({ ...cfg.visual }) } : {}),
+    ...(spawnPointId !== undefined ? { spawnPointId } : {}),
     x,
     y,
     z,
     radius,
-    headHeight: ENEMY_HEAD_HEIGHT,
+    height,
+    headHeight,
+    headRadius,
+    ...(cfg.scoreValue !== undefined ? { scoreValue: cfg.scoreValue } : {}),
     speed: cfg.speed,
     attack: cfg.attack,
     attackRange,
     attackCooldownMs,
     stopDistance,
+    behavior,
     hp,
     maxHp,
-    attackCooldownRemainingMs
+    attackCooldownRemainingMs,
+    attackState: 'idle',
+    burstRemaining: 0,
+    burstTimerMs: 0,
+    strafeDir: initialStrafeDirFromId(instanceId),
+    strafeTimerMs: 1800
   };
 }
 
@@ -364,6 +442,18 @@ export function createGameSession(
   const weaponsTable = resolveWeaponsConfig(
     options.weapons ?? DEFAULT_WEAPONS_CONFIG
   );
+  const resolvedArena: ResolvedArena | null = options.arena
+    ? resolveArenaConfig(options.arena)
+    : null;
+  const wavesConfig: WavesConfig | null = options.waves ?? null;
+  if (wavesConfig !== null) {
+    validateWavesConfig(wavesConfig, configById, resolvedArena);
+  }
+  const standingZ = resolvedArena
+    ? (resolvedArena.playerSpawn.z ?? resolvedArena.floorZ + EYE_HEIGHT)
+    : EYE_HEIGHT;
+  const arenaCovers = resolvedArena ? resolvedArena.covers : [];
+  const arenaBounds = resolvedArena ? resolvedArena.bounds : null;
 
   let phase: GameSnapshot['phase'] = 'title';
   let outcome: GameOutcome | null = null;
@@ -401,6 +491,7 @@ export function createGameSession(
   let comboTimerMs = 0;
   let hitmarker: HitmarkerSnapshot | null = null;
   let hitmarkerSeq = 0;
+  let waveState: WaveRuntimeState | null = null;
 
   function createDefaultWeaponAmmo(): Map<string, WeaponAmmoState> {
     const map = new Map<string, WeaponAmmoState>();
@@ -455,7 +546,7 @@ export function createGameSession(
         `${cfg.id}_${index + 1}`,
         spec.x,
         spec.y,
-        spec.z ?? 0,
+        spec.z ?? (resolvedArena ? resolvedArena.floorZ : 0),
         cfg.hp,
         cfg.hp,
         0
@@ -463,17 +554,165 @@ export function createGameSession(
     });
   }
 
+  function spawnPendingEntry(entry: PendingSpawnEntry, waveNumber: number): void {
+    if (!waveState || !resolvedArena) return;
+    const cfg = configById.get(entry.enemyId);
+    if (!cfg) return;
+    const pt =
+      (entry.spawnPointId !== undefined
+        ? resolvedArena.spawnPointsById.get(entry.spawnPointId)
+        : undefined) ?? resolvedArena.spawnPoints[0]!;
+    waveState.nextEnemySeq += 1;
+    waveState.spawnedCount += 1;
+    const instanceId = `w${waveNumber}_${cfg.id}_${waveState.nextEnemySeq}`;
+    const spawnZ = pt.z ?? resolvedArena.floorZ;
+    const active = createActiveEnemyFromConfig(
+      cfg,
+      instanceId,
+      pt.x,
+      pt.y,
+      spawnZ,
+      cfg.hp,
+      cfg.hp,
+      0,
+      pt.id
+    );
+    enemies.push(active);
+    events.emit('enemy.spawned', {
+      instanceId,
+      enemyId: cfg.id,
+      waveNumber,
+      spawnPointId: pt.id,
+      zoneId: pt.zoneId,
+      x: pt.x,
+      y: pt.y,
+      z: spawnZ
+    });
+  }
+
+  function flushReadyPendingSpawns(): void {
+    if (!waveState || waveState.state !== 'active') return;
+    const remaining: PendingSpawnEntry[] = [];
+    for (const entry of waveState.pendingSpawns) {
+      if (entry.delayRemainingMs <= COOLDOWN_EPSILON) {
+        spawnPendingEntry(entry, waveState.currentWave);
+      } else {
+        remaining.push(entry);
+      }
+    }
+    waveState.pendingSpawns = remaining;
+  }
+
+  function startWave(waveNumber: number): void {
+    if (!wavesConfig || !resolvedArena) return;
+    const waveCfg = wavesConfig.waves[waveNumber - 1];
+    if (!waveCfg) return;
+    const pending = buildWavePendingSpawns(waveCfg, resolvedArena, seed);
+    const totalInWave = countWaveEnemies(waveCfg);
+    const prevSeq = waveState?.nextEnemySeq ?? 0;
+    waveState = {
+      currentWave: waveCfg.waveNumber,
+      totalWaves: wavesConfig.waves.length,
+      state: 'active',
+      intermissionRemainingMs: 0,
+      spawnedCount: 0,
+      totalInWave,
+      pendingSpawns: pending,
+      titleKey: waveCfg.titleKey,
+      nextEnemySeq: prevSeq
+    };
+    events.emit('wave.started', {
+      waveNumber: waveCfg.waveNumber,
+      totalWaves: wavesConfig.waves.length,
+      enemyCount: totalInWave,
+      titleKey: waveCfg.titleKey
+    });
+    flushReadyPendingSpawns();
+  }
+
+  function checkWaveCleared(): void {
+    if (!waveState || !wavesConfig || waveState.state !== 'active') return;
+    if (enemies.length > 0 || waveState.pendingSpawns.length > 0) return;
+
+    const clearedWave = waveState.currentWave;
+    const totalWaves = waveState.totalWaves;
+    if (clearedWave < totalWaves) {
+      const nextWaveCfg = wavesConfig.waves[clearedWave]!;
+      const nextIntermissionMs = getWaveIntermissionMs(wavesConfig, nextWaveCfg);
+      events.emit('wave.cleared', {
+        waveNumber: clearedWave,
+        totalWaves,
+        nextWaveNumber: nextWaveCfg.waveNumber,
+        intermissionMs: nextIntermissionMs
+      });
+      if (nextIntermissionMs > 0) {
+        waveState = {
+          currentWave: nextWaveCfg.waveNumber,
+          totalWaves,
+          state: 'intermission',
+          intermissionRemainingMs: nextIntermissionMs,
+          spawnedCount: 0,
+          totalInWave: countWaveEnemies(nextWaveCfg),
+          pendingSpawns: [],
+          titleKey: nextWaveCfg.titleKey,
+          nextEnemySeq: waveState.nextEnemySeq
+        };
+        events.emit('wave.intermission', {
+          nextWaveNumber: nextWaveCfg.waveNumber,
+          totalWaves,
+          remainingMs: nextIntermissionMs
+        });
+      } else {
+        startWave(nextWaveCfg.waveNumber);
+      }
+    } else {
+      waveState.state = 'cleared';
+      waveState.intermissionRemainingMs = 0;
+      events.emit('wave.cleared', {
+        waveNumber: clearedWave,
+        totalWaves,
+        nextWaveNumber: null,
+        intermissionMs: 0
+      });
+      endGame('won');
+    }
+  }
+
+  function integrateWaves(): void {
+    if (!waveState || !wavesConfig) return;
+    if (waveState.state === 'intermission') {
+      waveState.intermissionRemainingMs = decrementCooldown(
+        waveState.intermissionRemainingMs,
+        fixedStepMs
+      );
+      if (waveState.intermissionRemainingMs <= 0) {
+        startWave(waveState.currentWave);
+      }
+      return;
+    }
+    if (waveState.state === 'active') {
+      for (const entry of waveState.pendingSpawns) {
+        entry.delayRemainingMs = decrementCooldown(
+          entry.delayRemainingMs,
+          fixedStepMs
+        );
+      }
+      flushReadyPendingSpawns();
+      checkWaveCleared();
+    }
+  }
+
   function resetState(runSeed: number): void {
     tick = 0;
     accumulatorMs = 0;
-    x = 0;
-    y = 0;
-    z = EYE_HEIGHT;
+    x = resolvedArena ? resolvedArena.playerSpawn.x : 0;
+    y = resolvedArena ? resolvedArena.playerSpawn.y : 0;
+    z = standingZ;
     vz = 0;
     grounded = true;
     sprintIntent = false;
     sprinting = false;
-    facing = 0;
+    facing = resolvedArena ? normalizeAngle(resolvedArena.playerSpawn.yaw) : 0;
     pitch = 0;
     moveX = 0;
     moveY = 0;
@@ -494,7 +733,35 @@ export function createGameSession(
     comboTimerMs = 0;
     hitmarker = null;
     hitmarkerSeq = 0;
-    spawnEnemies(runSeed);
+    enemies = [];
+    waveState = null;
+
+    if (wavesConfig !== null && resolvedArena !== null) {
+      const firstWave = wavesConfig.waves[0]!;
+      const firstIntermission = getWaveIntermissionMs(wavesConfig, firstWave);
+      if (firstIntermission > 0) {
+        waveState = {
+          currentWave: firstWave.waveNumber,
+          totalWaves: wavesConfig.waves.length,
+          state: 'intermission',
+          intermissionRemainingMs: firstIntermission,
+          spawnedCount: 0,
+          totalInWave: countWaveEnemies(firstWave),
+          pendingSpawns: [],
+          titleKey: firstWave.titleKey,
+          nextEnemySeq: 0
+        };
+        events.emit('wave.intermission', {
+          nextWaveNumber: firstWave.waveNumber,
+          totalWaves: wavesConfig.waves.length,
+          remainingMs: firstIntermission
+        });
+      } else {
+        startWave(firstWave.waveNumber);
+      }
+    } else {
+      spawnEnemies(runSeed);
+    }
   }
 
   function endGame(result: GameOutcome): void {
@@ -599,6 +866,20 @@ export function createGameSession(
         return { ok: false, result: REJECTED };
       }
 
+      let enemySpawnPointId: string | undefined;
+      if (rawEnemy.spawnPointId !== undefined) {
+        if (
+          typeof rawEnemy.spawnPointId !== 'string' ||
+          rawEnemy.spawnPointId.trim().length === 0
+        ) {
+          return { ok: false, result: REJECTED };
+        }
+        if (resolvedArena && !resolvedArena.spawnPointsById.has(rawEnemy.spawnPointId)) {
+          return { ok: false, result: NOT_FOUND };
+        }
+        enemySpawnPointId = rawEnemy.spawnPointId;
+      }
+
       nextEnemies.push(
         createActiveEnemyFromConfig(
           cfg,
@@ -608,7 +889,8 @@ export function createGameSession(
           rawEnemy.z,
           rawEnemy.hp,
           rawEnemy.maxHp,
-          rawEnemy.attackCooldownRemainingMs
+          rawEnemy.attackCooldownRemainingMs,
+          enemySpawnPointId
         )
       );
     }
@@ -740,6 +1022,114 @@ export function createGameSession(
       nextSprinting = rawState.sprinting;
     }
 
+    // S-006 可選波次存檔驗證（省略時沿用 S-003/S-004 單場遭遇規則）
+    let nextWave: WaveRuntimeState | null = null;
+    if (rawState.wave !== undefined) {
+      if (!wavesConfig || !resolvedArena) {
+        return { ok: false, result: REJECTED };
+      }
+      if (!isPlainRecord(rawState.wave)) {
+        return { ok: false, result: REJECTED };
+      }
+      const rw = rawState.wave;
+      if (
+        !isPositiveInteger(rw.currentWave) ||
+        rw.currentWave > wavesConfig.waves.length
+      ) {
+        return { ok: false, result: REJECTED };
+      }
+      if (
+        rw.state !== 'active' &&
+        rw.state !== 'intermission' &&
+        rw.state !== 'cleared'
+      ) {
+        return { ok: false, result: REJECTED };
+      }
+      if (
+        !isFiniteNumber(rw.intermissionRemainingMs) ||
+        rw.intermissionRemainingMs < 0
+      ) {
+        return { ok: false, result: REJECTED };
+      }
+      let spawnedCount = nextEnemies.length;
+      if (rw.spawnedCount !== undefined) {
+        if (!isNonNegativeInteger(rw.spawnedCount)) {
+          return { ok: false, result: REJECTED };
+        }
+        spawnedCount = rw.spawnedCount;
+      }
+      const pendingSpawns: PendingSpawnEntry[] = [];
+      if (rw.pendingSpawns !== undefined) {
+        if (!Array.isArray(rw.pendingSpawns)) {
+          return { ok: false, result: REJECTED };
+        }
+        for (const rawPending of rw.pendingSpawns) {
+          if (!isPlainRecord(rawPending)) {
+            return { ok: false, result: REJECTED };
+          }
+          if (
+            typeof rawPending.enemyId !== 'string' ||
+            rawPending.enemyId.trim().length === 0
+          ) {
+            return { ok: false, result: REJECTED };
+          }
+          if (!configById.has(rawPending.enemyId)) {
+            return { ok: false, result: NOT_FOUND };
+          }
+          if (
+            !isFiniteNumber(rawPending.delayRemainingMs) ||
+            rawPending.delayRemainingMs < 0
+          ) {
+            return { ok: false, result: REJECTED };
+          }
+          let pZoneId: string | undefined;
+          if (rawPending.zoneId !== undefined) {
+            if (typeof rawPending.zoneId !== 'string') {
+              return { ok: false, result: REJECTED };
+            }
+            if (!resolvedArena.zoneIds.has(rawPending.zoneId)) {
+              return { ok: false, result: NOT_FOUND };
+            }
+            pZoneId = rawPending.zoneId;
+          }
+          let pPointId: string | undefined;
+          if (rawPending.spawnPointId !== undefined) {
+            if (typeof rawPending.spawnPointId !== 'string') {
+              return { ok: false, result: REJECTED };
+            }
+            const pt = resolvedArena.spawnPointsById.get(rawPending.spawnPointId);
+            if (!pt) {
+              return { ok: false, result: NOT_FOUND };
+            }
+            if (pZoneId !== undefined && pt.zoneId !== pZoneId) {
+              return { ok: false, result: REJECTED };
+            }
+            pPointId = pt.id;
+            pZoneId = pt.zoneId;
+          }
+          pendingSpawns.push({
+            enemyId: rawPending.enemyId,
+            ...(pPointId !== undefined ? { spawnPointId: pPointId } : {}),
+            ...(pZoneId !== undefined ? { zoneId: pZoneId } : {}),
+            delayRemainingMs: rawPending.delayRemainingMs
+          });
+        }
+      }
+
+      const waveCfg = wavesConfig.waves[rw.currentWave - 1]!;
+      nextWave = {
+        currentWave: rw.currentWave,
+        totalWaves: wavesConfig.waves.length,
+        state: rw.state as WavePhase,
+        intermissionRemainingMs: rw.intermissionRemainingMs,
+        spawnedCount,
+        totalInWave: countWaveEnemies(waveCfg),
+        pendingSpawns,
+        titleKey: waveCfg.titleKey,
+        nextEnemySeq: Math.max(spawnedCount, nextEnemies.length)
+      };
+    }
+
     return {
       ok: true,
       value: {
@@ -762,7 +1152,8 @@ export function createGameSession(
         score: nextScore,
         combo: nextCombo,
         maxCombo: nextMaxCombo,
-        comboTimerMs: nextComboTimerMs
+        comboTimerMs: nextComboTimerMs,
+        wave: nextWave
       }
     };
   }
@@ -785,16 +1176,32 @@ export function createGameSession(
       const dx = cos * iy + sin * ix;
       const dy = sin * iy - cos * ix;
       const speed = sprinting ? moveSpeed * SPRINT_SPEED_MULTIPLIER : moveSpeed;
-      x += dx * speed * fixedStepSeconds;
-      y += dy * speed * fixedStepSeconds;
+      const nextX = x + dx * speed * fixedStepSeconds;
+      const nextY = y + dy * speed * fixedStepSeconds;
+      if (arenaCovers.length > 0 || arenaBounds !== null) {
+        const resolved = resolveHorizontalMovement(
+          nextX,
+          nextY,
+          z - EYE_HEIGHT,
+          z,
+          PLAYER_RADIUS,
+          arenaCovers,
+          arenaBounds
+        );
+        x = resolved.x;
+        y = resolved.y;
+      } else {
+        x = nextX;
+        y = nextY;
+      }
     }
 
-    // 垂直跳躍與重力（核心 z 軸；地面眼睛高度為 EYE_HEIGHT）
-    if (!grounded || vz !== 0 || z > EYE_HEIGHT) {
+    // 垂直跳躍與重力（核心 z 軸；地面眼睛高度為 standingZ）
+    if (!grounded || vz !== 0 || z > standingZ) {
       vz -= GRAVITY * fixedStepSeconds;
       z += vz * fixedStepSeconds;
-      if (z <= EYE_HEIGHT) {
-        z = EYE_HEIGHT;
+      if (z <= standingZ) {
+        z = standingZ;
         vz = 0;
         grounded = true;
       } else {
@@ -877,35 +1284,20 @@ export function createGameSession(
 
   function integrateEnemies(): void {
     for (const enemy of enemies) {
-      enemy.attackCooldownRemainingMs = decrementCooldown(
-        enemy.attackCooldownRemainingMs,
-        fixedStepMs
+      const { damageDealt } = stepEnemyAi(
+        enemy,
+        x,
+        y,
+        z,
+        arenaCovers,
+        arenaBounds,
+        fixedStepMs,
+        fixedStepSeconds
       );
-
-      const toPlayerX = x - enemy.x;
-      const toPlayerY = y - enemy.y;
-      let dist = Math.hypot(toPlayerX, toPlayerY);
-
-      if (dist > enemy.stopDistance && enemy.speed > 0) {
-        const stepDist = Math.min(
-          enemy.speed * fixedStepSeconds,
-          dist - enemy.stopDistance
-        );
-        enemy.x += (toPlayerX / dist) * stepDist;
-        enemy.y += (toPlayerY / dist) * stepDist;
-        dist -= stepDist;
-      }
-
-      if (
-        dist <= enemy.attackRange + COOLDOWN_EPSILON &&
-        enemy.attackCooldownRemainingMs <= 0 &&
-        enemy.attack > 0
-      ) {
-        const damage = enemy.attack;
-        playerHp = Math.max(0, playerHp - damage);
-        enemy.attackCooldownRemainingMs = enemy.attackCooldownMs;
+      if (damageDealt > 0) {
+        playerHp = Math.max(0, playerHp - damageDealt);
         events.emit('player.damaged', {
-          damage,
+          damage: damageDealt,
           hp: playerHp,
           maxHp: playerMaxHp,
           sourceInstanceId: enemy.instanceId
@@ -923,6 +1315,8 @@ export function createGameSession(
     fireCooldownMs = decrementCooldown(fireCooldownMs, fixedStepMs);
     integratePlayer();
     integrateWeaponAndHudTimers();
+    if (phase !== 'playing') return;
+    integrateWaves();
     if (phase !== 'playing') return;
     integrateEnemies();
   }
@@ -980,6 +1374,22 @@ export function createGameSession(
     const dy = Math.sin(aimFacing) * cosPitch;
     const dz = Math.sin(aimPitch);
 
+    const coverBlockT =
+      arenaCovers.length > 0
+        ? findClosestBlockingCoverT(
+            x,
+            y,
+            z,
+            dx,
+            dy,
+            dz,
+            cfg.range,
+            arenaCovers,
+            'blocksProjectiles'
+          )
+        : null;
+    const maxHitT = coverBlockT !== null ? coverBlockT : cfg.range;
+
     let hitEnemy: ActiveEnemy | null = null;
     let hitIndex = -1;
     let hitZone: HitZone = 'body';
@@ -987,7 +1397,7 @@ export function createGameSession(
 
     for (let i = 0; i < enemies.length; i += 1) {
       const enemy = enemies[i]!;
-      const headRadius = Math.min(enemy.radius, ENEMY_HEAD_RADIUS);
+      const headRadius = Math.min(enemy.radius, enemy.headRadius);
       const tHead = intersectRaySphere(
         x,
         y,
@@ -1011,15 +1421,15 @@ export function createGameSession(
         enemy.y,
         enemy.radius,
         enemy.z,
-        enemy.z + ENEMY_HEIGHT
+        enemy.z + enemy.height
       );
 
       let enemyT: number | null = null;
       let zone: HitZone = 'body';
-      if (tHead !== null && tHead <= cfg.range) {
+      if (tHead !== null && tHead <= maxHitT) {
         enemyT = tBody !== null ? Math.min(tHead, tBody) : tHead;
         zone = 'head';
-      } else if (tBody !== null && tBody <= cfg.range) {
+      } else if (tBody !== null && tBody <= maxHitT) {
         enemyT = tBody;
         zone = 'body';
       }
@@ -1053,9 +1463,15 @@ export function createGameSession(
 
     hitEnemy.hp = Math.max(0, hitEnemy.hp - damage);
     const defeated = hitEnemy.hp === 0;
-    const killScore = defeated
-      ? (headshot ? SCORE_HEADSHOT_KILL_BONUS : SCORE_KILL_BONUS) * combo
-      : 0;
+    const baseKillScore =
+      hitEnemy.scoreValue !== undefined
+        ? headshot
+          ? Math.round(hitEnemy.scoreValue * 1.5)
+          : hitEnemy.scoreValue
+        : headshot
+          ? SCORE_HEADSHOT_KILL_BONUS
+          : SCORE_KILL_BONUS;
+    const killScore = defeated ? baseKillScore * combo : 0;
     score += killScore;
 
     hitmarkerSeq += 1;
@@ -1106,7 +1522,9 @@ export function createGameSession(
         scoreAwarded: killScore,
         combo
       });
-      if (enemies.length === 0) {
+      if (waveState !== null) {
+        checkWaveCleared();
+      } else if (enemies.length === 0) {
         endGame('won');
       }
     }
@@ -1229,6 +1647,15 @@ export function createGameSession(
         playerMaxHp = next.playerMaxHp;
         fireCooldownMs = next.fireCooldownMs;
         enemies = next.enemies;
+        for (const enemy of enemies) {
+          enemy.attackState = deriveEnemyAttackState(
+            enemy,
+            x,
+            y,
+            z,
+            arenaCovers
+          );
+        }
         activeWeaponId = next.activeWeaponId;
         weaponAmmo = next.weaponAmmo;
         cancelReload();
@@ -1242,6 +1669,7 @@ export function createGameSession(
         comboTimerMs = next.comboTimerMs;
         hitmarker = null;
         hitmarkerSeq = 0;
+        waveState = next.wave;
         outcome = null;
         phase = 'playing';
         return OK;
@@ -1390,7 +1818,11 @@ export function createGameSession(
           headHeight: enemy.headHeight,
           ...(enemy.lastHitZone !== undefined
             ? { lastHitZone: enemy.lastHitZone }
-            : {})
+            : {}),
+          archetype: enemy.archetype,
+          nameKey: enemy.nameKey,
+          ...(enemy.visual !== undefined ? { visual: enemy.visual } : {}),
+          attackState: enemy.attackState
         })
       )
     );
@@ -1419,7 +1851,13 @@ export function createGameSession(
       combo,
       comboTimerMs,
       maxCombo,
-      hitmarker
+      hitmarker,
+      ...(waveState !== null
+        ? { wave: buildWaveSnapshot(waveState, enemies.length) }
+        : {}),
+      ...(resolvedArena !== null
+        ? { covers: resolvedArena.coverSnapshots, arenaId: resolvedArena.id }
+        : {})
     });
   }
 
@@ -1434,7 +1872,10 @@ export function createGameSession(
         z: enemy.z,
         hp: enemy.hp,
         maxHp: enemy.maxHp,
-        attackCooldownRemainingMs: enemy.attackCooldownRemainingMs
+        attackCooldownRemainingMs: enemy.attackCooldownRemainingMs,
+        ...(enemy.spawnPointId !== undefined
+          ? { spawnPointId: enemy.spawnPointId }
+          : {})
       })
     );
     Object.freeze(exportedEnemies);
@@ -1471,7 +1912,31 @@ export function createGameSession(
       comboTimerMs,
       playerVz: vz,
       grounded,
-      sprinting
+      sprinting,
+      ...(waveState !== null
+        ? {
+            wave: (() => {
+              const exportedPending = waveState.pendingSpawns.map((p) =>
+                Object.freeze({
+                  enemyId: p.enemyId,
+                  ...(p.spawnPointId !== undefined
+                    ? { spawnPointId: p.spawnPointId }
+                    : {}),
+                  ...(p.zoneId !== undefined ? { zoneId: p.zoneId } : {}),
+                  delayRemainingMs: p.delayRemainingMs
+                })
+              );
+              Object.freeze(exportedPending);
+              return Object.freeze({
+                currentWave: waveState.currentWave,
+                state: waveState.state,
+                intermissionRemainingMs: waveState.intermissionRemainingMs,
+                spawnedCount: waveState.spawnedCount,
+                pendingSpawns: exportedPending
+              });
+            })()
+          }
+        : {})
     };
     return Object.freeze(exported);
   }

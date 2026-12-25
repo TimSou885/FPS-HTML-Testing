@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "gameVersion": "0.1.0",
+  "updatedAt": "2026-12-25T06:00:00.000Z",
+  "player": {
+    "level": 1,
+    "gold": 50
+  },
+  "inventory": [],
+  "run": {
+    "seed": 42,
+    "tick": 180,
+    "player": {
+      "x": 1.5,
+      "y": -2.25,
+      "z": 1.6,
+      "facing": 0.785,
+      "pitch": -0.1,
+      "hp": 80,
+      "maxHp": 100
+    },
+    "fireCooldownMs": 120,
+    "enemies": [
+      {
+        "instanceId": "enemy_1",
+        "enemyId": "drone_basic",
+        "x": 6.5,
+        "y": 3,
+        "z": 1.2,
+        "hp": 40,
+        "maxHp": 60,
+        "attackCooldownRemainingMs": 450
+      }
+    ]
+  }
+}

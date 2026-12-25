@@ -15,6 +15,7 @@ import {
 import type { GameSnapshot } from '../contracts/game';
 import { firstPersonCameraPose, interpolateSnapshots } from './coords';
 import { createCoverVisuals, type CoverVisuals } from './cover-visuals';
+import { createPickupVisuals, type PickupVisuals } from './pickup-visuals';
 import { createEnemyVisuals, type EnemyVisuals } from './enemy-visuals';
 
 /**
@@ -180,6 +181,7 @@ export function createFirstPersonView(
   let placeholder: PlaceholderScene | null = null;
   let enemyVisuals: EnemyVisuals | null = null;
   let coverVisuals: CoverVisuals | null = null;
+  let pickupVisuals: PickupVisuals | null = null;
   let camera: PerspectiveCamera | null = null;
   let running = false;
   let rafId = 0;
@@ -224,6 +226,7 @@ export function createFirstPersonView(
         : interpolateSnapshots(previous, current, readAlpha());
     placeholder.setReferenceBoxesVisible(!(view.covers && view.covers.length > 0));
     coverVisuals?.sync(view);
+    pickupVisuals?.sync(view.pickups, view.tick);
     enemyVisuals?.sync(view, frameDeltaMs);
     const pose = firstPersonCameraPose(view.player);
     camera.position.set(pose.position.x, pose.position.y, pose.position.z);
@@ -266,11 +269,14 @@ export function createFirstPersonView(
       placeholder = buildPlaceholderScene();
       enemyVisuals = createEnemyVisuals(placeholder.scene);
       coverVisuals = createCoverVisuals(placeholder.scene);
+      pickupVisuals = createPickupVisuals(placeholder.scene);
       camera = new PerspectiveCamera(75, 1, 0.1, 200);
       camera.rotation.order = 'YXZ';
     } catch {
       coverVisuals?.dispose();
       coverVisuals = null;
+      (pickupVisuals as PickupVisuals | null)?.dispose();
+      pickupVisuals = null;
       enemyVisuals?.dispose();
       enemyVisuals = null;
       renderer?.dispose();
@@ -328,6 +334,7 @@ export function createFirstPersonView(
       current = session.snapshot();
       lastTimeMs = null;
       coverVisuals?.reset();
+      pickupVisuals?.reset();
       enemyVisuals?.reset();
     },
     dispose() {
@@ -336,6 +343,8 @@ export function createFirstPersonView(
       for (const cleanup of cleanups.splice(0)) cleanup();
       coverVisuals?.dispose();
       coverVisuals = null;
+      pickupVisuals?.dispose();
+      pickupVisuals = null;
       enemyVisuals?.dispose();
       enemyVisuals = null;
       placeholder?.dispose();

@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "pickupRadius": 1.2,
+  "maxActive": 6,
+  "lifetimeMs": 45000,
+  "items": [
+    {
+      "id": "medkit",
+      "kind": "medkit",
+      "nameKey": "pickup.medkit",
+      "dropWeight": 1,
+      "healAmount": 35,
+      "visual": {
+        "shape": "medkit_box",
+        "primaryColor": "#f2f2f2",
+        "accentColor": "#d12b2b",
+        "scale": 1,
+        "bobSpeed": 1,
+        "spinSpeed": 0.8
+      }
+    },
+    {
+      "id": "ammo_pack",
+      "kind": "ammo_pack",
+      "nameKey": "pickup.ammo_pack",
+      "dropWeight": 1,
+      "reserveMagazines": 1,
+      "magazineAmmo": 0,
+      "visual": {
+        "shape": "ammo_box",
+        "primaryColor": "#3f4a2e",
+        "accentColor": "#d9a441",
+        "scale": 1,
+        "bobSpeed": 1,
+        "spinSpeed": 0.8
+      }
+    }
+  ],
+  "drop": {
+    "chance": 0.3,
+    "pityKills": 4,
+    "bossDrops": false,
+    "lowHpRatio": 0.45,
+    "lowHpMedkitWeightMultiplier": 3,
+    "lowAmmoRatio": 0.3,
+    "lowAmmoPackWeightMultiplier": 3
+  },
+  "supplyPoints": [
+    {
+      "id": "supply_south_medkit",
+      "pickupId": "medkit",
+      "x": -6,
+      "y": -21,
+      "z": 0,
+      "zoneId": "south_yard"
+    },
+    {
+      "id": "supply_south_ammo",
+      "pickupId": "ammo_pack",
+      "x": 6,
+      "y": -21,
+      "z": 0,
+      "zoneId": "south_yard"
+    },
+    {
+      "id": "supply_mid_medkit",
+      "pickupId": "medkit",
+      "x": -14,
+      "y": -4,
+      "z": 0,
+      "zoneId": "mid_compound"
+    },
+    {
+      "id": "supply_mid_ammo",
+      "pickupId": "ammo_pack",
+      "x": 14,
+      "y": -4,
+      "z": 0,
+      "zoneId": "mid_compound"
+    }
+  ]
+}

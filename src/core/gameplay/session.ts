@@ -24,11 +24,38 @@ import type {
 import { EventBus } from '../../contracts/runtime/event-bus';
 import { createRng } from '../../contracts/runtime/rng';
 import type {
+  BossPhase,
   Enemy,
+  PickupItemConfig,
+  PickupKind,
+  PickupsConfig,
+  PickupSource,
   SaveRunState,
   WeaponsConfig
 } from '../../contracts/schemas';
 import { resolveEnemiesConfig } from './enemies-config';
+import {
+  buildBossSnapshot,
+  buildEffectiveBossAiView,
+  computeBossEffectiveDamage,
+  deriveBossPhaseIndex,
+  getActiveBossPhase,
+  getBossTotalPhases,
+  resolveEffectiveBossVisual
+} from './boss';
+import {
+  buildPickupSnapshot,
+  createInitialPickupDropState,
+  DROP_CHANCE_SALT,
+  exportSavePickupDropState,
+  exportSavePickups,
+  hashToUnitFloat,
+  resolvePickupsConfig,
+  selectWeightedDropItem,
+  validatePickupsAgainstArena,
+  type ActivePickup,
+  type PickupDropRuntimeState
+} from './pickups';
 import {
   deriveEnemyAttackState,
   resolveEnemyBehavior,
@@ -188,6 +215,11 @@ interface ActiveEnemy {
   attackCooldownRemainingMs: number;
   attackState: EnemyAttackState;
   lastHitZone?: HitZone;
+  readonly isBoss: boolean;
+  readonly bodyDamageMultiplier: number;
+  readonly weakpointMultiplier: number;
+  readonly phaseNameKey?: string;
+  readonly phases?: ReadonlyArray<BossPhase>;
 }
 
 interface ValidatedLoadState {
@@ -212,6 +244,8 @@ interface ValidatedLoadState {
   readonly maxCombo: number;
   readonly comboTimerMs: number;
   readonly wave: WaveRuntimeState | null;
+  readonly pickups: ActivePickup[];
+  readonly pickupDropState: PickupDropRuntimeState;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -305,7 +339,12 @@ function createActiveEnemyFromConfig(
     hp,
     maxHp,
     attackCooldownRemainingMs,
-    attackState: 'idle'
+    attackState: 'idle',
+    isBoss: cfg.isBoss === true,
+    bodyDamageMultiplier: cfg.bodyDamageMultiplier ?? 1,
+    weakpointMultiplier: cfg.weakpointMultiplier ?? 1,
+    ...(cfg.phaseNameKey !== undefined ? { phaseNameKey: cfg.phaseNameKey } : {}),
+    ...(cfg.phases !== undefined ? { phases: cfg.phases } : {})
   };
 }
 
@@ -433,6 +472,17 @@ export function createGameSession(
   if (wavesConfig !== null) {
     validateWavesConfig(wavesConfig, configById, resolvedArena);
   }
+  const pickupsConfig: PickupsConfig | null =
+    options.pickups !== undefined ? resolvePickupsConfig(options.pickups) : null;
+  if (pickupsConfig !== null) {
+    validatePickupsAgainstArena(pickupsConfig, resolvedArena);
+  }
+  const pickupItemById = new Map<string, PickupItemConfig>();
+  if (pickupsConfig !== null) {
+    for (const item of pickupsConfig.items) {
+      pickupItemById.set(item.id, item);
+    }
+  }
   const standingZ = resolvedArena
     ? (resolvedArena.playerSpawn.z ?? resolvedArena.floorZ + EYE_HEIGHT)
     : EYE_HEIGHT;
@@ -476,6 +526,8 @@ export function createGameSession(
   let hitmarker: HitmarkerSnapshot | null = null;
   let hitmarkerSeq = 0;
   let waveState: WaveRuntimeState | null = null;
+  let activePickups: ActivePickup[] = [];
+  let pickupDropState: PickupDropRuntimeState = createInitialPickupDropState();
 
   function createDefaultWeaponAmmo(): Map<string, WeaponAmmoState> {
     const map = new Map<string, WeaponAmmoState>();
@@ -518,6 +570,128 @@ export function createGameSession(
     triggerHeld = false;
   }
 
+  function emitBossAppeared(enemy: ActiveEnemy, waveNumber: number): void {
+    if (!enemy.isBoss) return;
+    const totalPhases = getBossTotalPhases(enemy.phases);
+    events.emit('boss.appeared', {
+      instanceId: enemy.instanceId,
+      enemyId: enemy.enemyId,
+      nameKey: enemy.nameKey,
+      waveNumber,
+      hp: enemy.hp,
+      maxHp: enemy.maxHp,
+      totalPhases,
+      ...(enemy.phaseNameKey !== undefined ? { phaseNameKey: enemy.phaseNameKey } : {})
+    });
+  }
+
+  function spawnIntermissionSupplyPoints(nextWaveNumber: number): void {
+    if (!pickupsConfig || nextWaveNumber < 2) return;
+    if (pickupDropState.spawnedSupplyWaves.includes(nextWaveNumber)) return;
+    const points = pickupsConfig.supplyPoints ?? [];
+    for (const pt of points) {
+      if (activePickups.length >= pickupsConfig.maxActive) break;
+      const item = pickupItemById.get(pt.pickupId);
+      if (!item) continue;
+      const instanceId = `pickup_${pickupDropState.nextPickupSeq}`;
+      pickupDropState.nextPickupSeq += 1;
+      const spawnZ = pt.z ?? resolvedArena?.floorZ ?? 0;
+      activePickups.push({
+        instanceId,
+        pickupId: item.id,
+        kind: item.kind,
+        x: pt.x,
+        y: pt.y,
+        z: spawnZ,
+        remainingLifetimeMs: pickupsConfig.lifetimeMs,
+        source: 'supply_point',
+        supplyPointId: pt.id
+      });
+      events.emit('pickup.spawned', {
+        instanceId,
+        pickupId: item.id,
+        kind: item.kind,
+        source: 'supply_point',
+        x: pt.x,
+        y: pt.y,
+        z: spawnZ,
+        supplyPointId: pt.id
+      });
+    }
+    pickupDropState.spawnedSupplyWaves.push(nextWaveNumber);
+  }
+
+  function trySpawnEnemyDrop(defeatedEnemy: ActiveEnemy): void {
+    if (!pickupsConfig) return;
+    if (defeatedEnemy.isBoss && pickupsConfig.drop.bossDrops !== true) {
+      return;
+    }
+    const dropRules = pickupsConfig.drop;
+    const pityGuaranteed =
+      dropRules.pityKills !== undefined &&
+      pickupDropState.killsSinceLastDrop + 1 >= dropRules.pityKills;
+    const roll = hashToUnitFloat(seed, defeatedEnemy.instanceId, DROP_CHANCE_SALT);
+    const shouldDrop = pityGuaranteed || roll < dropRules.chance;
+
+    if (!shouldDrop) {
+      pickupDropState.killsSinceLastDrop += 1;
+      return;
+    }
+
+    if (activePickups.length >= pickupsConfig.maxActive) {
+      return;
+    }
+
+    const lowHp =
+      dropRules.lowHpRatio !== undefined &&
+      playerMaxHp > 0 &&
+      playerHp / playerMaxHp <= dropRules.lowHpRatio;
+    const activeCfg = getActiveWeaponConfig();
+    const activeAmmo = getActiveWeaponAmmo();
+    const maxWeaponTotal = activeCfg.magazineSize + activeCfg.startingReserveAmmo;
+    const lowAmmo =
+      dropRules.lowAmmoRatio !== undefined &&
+      maxWeaponTotal > 0 &&
+      (activeAmmo.ammoInMag + activeAmmo.reserveAmmo) / maxWeaponTotal <=
+        dropRules.lowAmmoRatio;
+
+    const chosen = selectWeightedDropItem(
+      pickupsConfig,
+      seed,
+      defeatedEnemy.instanceId,
+      lowHp,
+      lowAmmo
+    );
+    if (!chosen) return;
+
+    const instanceId = `pickup_${pickupDropState.nextPickupSeq}`;
+    pickupDropState.nextPickupSeq += 1;
+    pickupDropState.killsSinceLastDrop = 0;
+
+    activePickups.push({
+      instanceId,
+      pickupId: chosen.id,
+      kind: chosen.kind,
+      x: defeatedEnemy.x,
+      y: defeatedEnemy.y,
+      z: defeatedEnemy.z,
+      remainingLifetimeMs: pickupsConfig.lifetimeMs,
+      source: 'enemy_drop',
+      sourceInstanceId: defeatedEnemy.instanceId
+    });
+
+    events.emit('pickup.spawned', {
+      instanceId,
+      pickupId: chosen.id,
+      kind: chosen.kind,
+      source: 'enemy_drop',
+      x: defeatedEnemy.x,
+      y: defeatedEnemy.y,
+      z: defeatedEnemy.z,
+      sourceInstanceId: defeatedEnemy.instanceId
+    });
+  }
+
   function spawnEnemies(runSeed: number): void {
     const specs = options.initialEnemies ?? buildDefaultSpawns(runSeed);
     enemies = specs.map((spec, index) => {
@@ -536,6 +710,9 @@ export function createGameSession(
         0
       );
     });
+    for (const enemy of enemies) {
+      emitBossAppeared(enemy, 1);
+    }
   }
 
   function spawnPendingEntry(entry: PendingSpawnEntry, waveNumber: number): void {
@@ -571,6 +748,7 @@ export function createGameSession(
       y: pt.y,
       z: spawnZ
     });
+    emitBossAppeared(active, waveNumber);
   }
 
   function flushReadyPendingSpawns(): void {
@@ -590,7 +768,7 @@ export function createGameSession(
     if (!wavesConfig || !resolvedArena) return;
     const waveCfg = wavesConfig.waves[waveNumber - 1];
     if (!waveCfg) return;
-    const pending = buildWavePendingSpawns(waveCfg, resolvedArena, seed);
+    const pending = buildWavePendingSpawns(waveCfg, resolvedArena, seed, configById);
     const totalInWave = countWaveEnemies(waveCfg);
     waveState = {
       currentWave: waveCfg.waveNumber,
@@ -642,6 +820,7 @@ export function createGameSession(
           totalWaves,
           remainingMs: nextIntermissionMs
         });
+        spawnIntermissionSupplyPoints(nextWaveCfg.waveNumber);
       } else {
         startWave(nextWaveCfg.waveNumber);
       }
@@ -715,6 +894,8 @@ export function createGameSession(
     hitmarkerSeq = 0;
     enemies = [];
     waveState = null;
+    activePickups = [];
+    pickupDropState = createInitialPickupDropState();
 
     if (wavesConfig !== null && resolvedArena !== null) {
       const firstWave = wavesConfig.waves[0]!;
@@ -821,6 +1002,9 @@ export function createGameSession(
         typeof rawEnemy.enemyId !== 'string' ||
         rawEnemy.enemyId.trim().length === 0
       ) {
+        return { ok: false, result: REJECTED };
+      }
+      if ('phaseIndex' in rawEnemy && rawEnemy.phaseIndex !== undefined) {
         return { ok: false, result: REJECTED };
       }
       const cfg = configById.get(rawEnemy.enemyId);
@@ -1108,6 +1292,129 @@ export function createGameSession(
       };
     }
 
+    const nextPickups: ActivePickup[] = [];
+    if (rawState.pickups !== undefined) {
+      if (!Array.isArray(rawState.pickups)) {
+        return { ok: false, result: REJECTED };
+      }
+      const seenPickupIds = new Set<string>();
+      for (const rawPickup of rawState.pickups) {
+        if (!isPlainRecord(rawPickup)) {
+          return { ok: false, result: REJECTED };
+        }
+        if (
+          typeof rawPickup.instanceId !== 'string' ||
+          rawPickup.instanceId.trim().length === 0 ||
+          seenPickupIds.has(rawPickup.instanceId)
+        ) {
+          return { ok: false, result: REJECTED };
+        }
+        seenPickupIds.add(rawPickup.instanceId);
+        if (
+          typeof rawPickup.pickupId !== 'string' ||
+          rawPickup.pickupId.trim().length === 0
+        ) {
+          return { ok: false, result: REJECTED };
+        }
+        if (rawPickup.kind !== 'medkit' && rawPickup.kind !== 'ammo_pack') {
+          return { ok: false, result: REJECTED };
+        }
+        const itemCfg = pickupItemById.get(rawPickup.pickupId);
+        if (!itemCfg) {
+          return { ok: false, result: NOT_FOUND };
+        }
+        if (itemCfg.kind !== rawPickup.kind) {
+          return { ok: false, result: REJECTED };
+        }
+        if (
+          !isFiniteNumber(rawPickup.x) ||
+          !isFiniteNumber(rawPickup.y) ||
+          !isFiniteNumber(rawPickup.z) ||
+          !isFiniteNumber(rawPickup.remainingLifetimeMs) ||
+          rawPickup.remainingLifetimeMs < 0
+        ) {
+          return { ok: false, result: REJECTED };
+        }
+        if (
+          rawPickup.source !== 'enemy_drop' &&
+          rawPickup.source !== 'supply_point'
+        ) {
+          return { ok: false, result: REJECTED };
+        }
+        if (
+          rawPickup.source === 'enemy_drop' &&
+          rawPickup.supplyPointId !== undefined
+        ) {
+          return { ok: false, result: REJECTED };
+        }
+        if (
+          rawPickup.source === 'supply_point' &&
+          rawPickup.sourceInstanceId !== undefined
+        ) {
+          return { ok: false, result: REJECTED };
+        }
+        if (
+          rawPickup.sourceInstanceId !== undefined &&
+          (typeof rawPickup.sourceInstanceId !== 'string' ||
+            rawPickup.sourceInstanceId.trim().length === 0)
+        ) {
+          return { ok: false, result: REJECTED };
+        }
+        if (
+          rawPickup.supplyPointId !== undefined &&
+          (typeof rawPickup.supplyPointId !== 'string' ||
+            rawPickup.supplyPointId.trim().length === 0)
+        ) {
+          return { ok: false, result: REJECTED };
+        }
+        nextPickups.push({
+          instanceId: rawPickup.instanceId,
+          pickupId: rawPickup.pickupId,
+          kind: rawPickup.kind as PickupKind,
+          x: rawPickup.x,
+          y: rawPickup.y,
+          z: rawPickup.z,
+          remainingLifetimeMs: rawPickup.remainingLifetimeMs,
+          source: rawPickup.source as PickupSource,
+          ...(rawPickup.sourceInstanceId !== undefined
+            ? { sourceInstanceId: rawPickup.sourceInstanceId }
+            : {}),
+          ...(rawPickup.supplyPointId !== undefined
+            ? { supplyPointId: rawPickup.supplyPointId }
+            : {})
+        });
+      }
+    }
+
+    let nextPickupDropState = createInitialPickupDropState();
+    if (rawState.pickupDropState !== undefined) {
+      if (!isPlainRecord(rawState.pickupDropState)) {
+        return { ok: false, result: REJECTED };
+      }
+      const rds = rawState.pickupDropState;
+      if (
+        !isNonNegativeInteger(rds.killsSinceLastDrop) ||
+        !isPositiveInteger(rds.nextPickupSeq) ||
+        !Array.isArray(rds.spawnedSupplyWaves)
+      ) {
+        return { ok: false, result: REJECTED };
+      }
+      const seenWaves = new Set<number>();
+      const spawnedSupplyWaves: number[] = [];
+      for (const w of rds.spawnedSupplyWaves) {
+        if (!isPositiveInteger(w) || w < 2 || seenWaves.has(w)) {
+          return { ok: false, result: REJECTED };
+        }
+        seenWaves.add(w);
+        spawnedSupplyWaves.push(w);
+      }
+      nextPickupDropState = {
+        killsSinceLastDrop: rds.killsSinceLastDrop,
+        nextPickupSeq: rds.nextPickupSeq,
+        spawnedSupplyWaves
+      };
+    }
+
     return {
       ok: true,
       value: {
@@ -1131,7 +1438,9 @@ export function createGameSession(
         combo: nextCombo,
         maxCombo: nextMaxCombo,
         comboTimerMs: nextComboTimerMs,
-        wave: nextWave
+        wave: nextWave,
+        pickups: nextPickups,
+        pickupDropState: nextPickupDropState
       }
     };
   }
@@ -1260,10 +1569,101 @@ export function createGameSession(
     }
   }
 
+  function integratePickups(): void {
+    if (!pickupsConfig || activePickups.length === 0) return;
+    const radius = pickupsConfig.pickupRadius;
+    const remaining: ActivePickup[] = [];
+
+    for (const pickup of activePickups) {
+      pickup.remainingLifetimeMs = decrementCooldown(
+        pickup.remainingLifetimeMs,
+        fixedStepMs
+      );
+      if (pickup.remainingLifetimeMs <= 0) {
+        events.emit('pickup.expired', {
+          instanceId: pickup.instanceId,
+          pickupId: pickup.pickupId,
+          kind: pickup.kind
+        });
+        continue;
+      }
+
+      const dist = Math.hypot(pickup.x - x, pickup.y - y);
+      if (dist <= radius) {
+        const item = pickupItemById.get(pickup.pickupId);
+        if (item && pickup.kind === 'medkit') {
+          if (playerHp < playerMaxHp && item.healAmount !== undefined) {
+            const nextHp = Math.min(playerMaxHp, playerHp + item.healAmount);
+            const hpRestored = nextHp - playerHp;
+            playerHp = nextHp;
+            events.emit('pickup.collected', {
+              instanceId: pickup.instanceId,
+              pickupId: pickup.pickupId,
+              kind: pickup.kind,
+              nameKey: item.nameKey,
+              hpRestored,
+              hp: playerHp,
+              maxHp: playerMaxHp
+            });
+            continue;
+          }
+        } else if (item && pickup.kind === 'ammo_pack') {
+          const activeCfg = getActiveWeaponConfig();
+          const activeAmmo = getActiveWeaponAmmo();
+          const magAdd =
+            item.magazineAmmo !== undefined && item.magazineAmmo > 0
+              ? Math.min(
+                  item.magazineAmmo,
+                  Math.max(0, activeCfg.magazineSize - activeAmmo.ammoInMag)
+                )
+              : 0;
+          const reserveAdds: Array<{ ammo: WeaponAmmoState; add: number }> = [];
+          let totalReserveAdded = 0;
+          const reserveMags = item.reserveMagazines ?? 0;
+          if (reserveMags > 0) {
+            for (const w of weaponsTable.ordered) {
+              const wAmmo = weaponAmmo.get(w.id)!;
+              const want = reserveMags * w.magazineSize;
+              const add =
+                w.maxReserveAmmo !== undefined
+                  ? Math.min(want, Math.max(0, w.maxReserveAmmo - wAmmo.reserveAmmo))
+                  : want;
+              if (add > 0) {
+                reserveAdds.push({ ammo: wAmmo, add });
+                totalReserveAdded += add;
+              }
+            }
+          }
+          if (magAdd + totalReserveAdded > 0) {
+            activeAmmo.ammoInMag += magAdd;
+            for (const entry of reserveAdds) {
+              entry.ammo.reserveAmmo += entry.add;
+            }
+            events.emit('pickup.collected', {
+              instanceId: pickup.instanceId,
+              pickupId: pickup.pickupId,
+              kind: pickup.kind,
+              nameKey: item.nameKey,
+              magazineAmmoAdded: magAdd,
+              reserveAmmoAdded: totalReserveAdded,
+              weaponId: activeCfg.id
+            });
+            continue;
+          }
+        }
+      }
+
+      remaining.push(pickup);
+    }
+
+    activePickups = remaining;
+  }
+
   function integrateEnemies(): void {
     for (const enemy of enemies) {
+      const { aiEnemy, effectiveAttack } = buildEffectiveBossAiView(enemy);
       const { shotsFired } = stepEnemyAi(
-        enemy,
+        aiEnemy,
         seed,
         tick,
         x,
@@ -1274,8 +1674,14 @@ export function createGameSession(
         fixedStepMs,
         fixedStepSeconds
       );
+      if (aiEnemy !== enemy) {
+        enemy.x = aiEnemy.x;
+        enemy.y = aiEnemy.y;
+        enemy.attackCooldownRemainingMs = aiEnemy.attackCooldownRemainingMs;
+        enemy.attackState = aiEnemy.attackState;
+      }
       for (let shot = 0; shot < shotsFired; shot += 1) {
-        const damage = enemy.attack;
+        const damage = effectiveAttack;
         playerHp = Math.max(0, playerHp - damage);
         events.emit('player.damaged', {
           damage,
@@ -1298,6 +1704,8 @@ export function createGameSession(
     integrateWeaponAndHudTimers();
     if (phase !== 'playing') return;
     integrateWaves();
+    if (phase !== 'playing') return;
+    integratePickups();
     if (phase !== 'playing') return;
     integrateEnemies();
   }
@@ -1435,10 +1843,14 @@ export function createGameSession(
     if (combo > maxCombo) maxCombo = combo;
     comboTimerMs = COMBO_WINDOW_MS;
 
-    const damage = Math.max(
+    const prevBossPhase = hitEnemy.isBoss
+      ? deriveBossPhaseIndex(hitEnemy.hp, hitEnemy.maxHp, hitEnemy.phases)
+      : 0;
+    const baseHitDamage = Math.max(
       1,
       Math.round(cfg.damage * (headshot ? cfg.headshotMultiplier : 1))
     );
+    const damage = computeBossEffectiveDamage(baseHitDamage, headshot, hitEnemy);
     const hitScore = (headshot ? SCORE_HEADSHOT_HIT : SCORE_BODY_HIT) * combo;
     score += hitScore;
 
@@ -1489,6 +1901,31 @@ export function createGameSession(
       combo
     });
 
+    if (!defeated && hitEnemy.isBoss) {
+      const nextBossPhase = deriveBossPhaseIndex(
+        hitEnemy.hp,
+        hitEnemy.maxHp,
+        hitEnemy.phases
+      );
+      if (nextBossPhase > prevBossPhase) {
+        const phaseCfg = getActiveBossPhase(nextBossPhase, hitEnemy.phases);
+        const totalPhases = getBossTotalPhases(hitEnemy.phases);
+        events.emit('boss.phase_changed', {
+          instanceId: hitEnemy.instanceId,
+          enemyId: hitEnemy.enemyId,
+          previousPhaseIndex: prevBossPhase,
+          phaseIndex: nextBossPhase,
+          totalPhases,
+          hp: hitEnemy.hp,
+          maxHp: hitEnemy.maxHp,
+          ...(phaseCfg?.phaseNameKey !== undefined
+            ? { phaseNameKey: phaseCfg.phaseNameKey }
+            : {}),
+          enraged: phaseCfg?.enraged ?? false
+        });
+      }
+    }
+
     if (defeated) {
       enemies.splice(hitIndex, 1);
       events.emit('enemy.defeated', {
@@ -1503,6 +1940,16 @@ export function createGameSession(
         scoreAwarded: killScore,
         combo
       });
+      if (hitEnemy.isBoss) {
+        events.emit('boss.defeated', {
+          instanceId: hitEnemy.instanceId,
+          enemyId: hitEnemy.enemyId,
+          waveNumber: waveState?.currentWave ?? 1,
+          headshot,
+          scoreAwarded: killScore
+        });
+      }
+      trySpawnEnemyDrop(hitEnemy);
       if (waveState !== null) {
         checkWaveCleared();
       } else if (enemies.length === 0) {
@@ -1651,6 +2098,8 @@ export function createGameSession(
         hitmarker = null;
         hitmarkerSeq = 0;
         waveState = next.wave;
+        activePickups = next.pickups;
+        pickupDropState = next.pickupDropState;
         outcome = null;
         phase = 'playing';
         return OK;
@@ -1786,8 +2235,21 @@ export function createGameSession(
 
   function snapshot(): GameSnapshot {
     const frozenEnemies: ReadonlyArray<EnemySnapshot> = Object.freeze(
-      enemies.map((enemy) =>
-        Object.freeze({
+      enemies.map((enemy) => {
+        const bossPhaseIndex = enemy.isBoss
+          ? deriveBossPhaseIndex(enemy.hp, enemy.maxHp, enemy.phases)
+          : undefined;
+        const bossTotalPhases = enemy.isBoss
+          ? getBossTotalPhases(enemy.phases)
+          : undefined;
+        const bossPhase =
+          bossPhaseIndex !== undefined
+            ? getActiveBossPhase(bossPhaseIndex, enemy.phases)
+            : undefined;
+        const effectiveVisual = enemy.isBoss
+          ? resolveEffectiveBossVisual(enemy.visual, bossPhase?.visual)
+          : enemy.visual;
+        return Object.freeze({
           instanceId: enemy.instanceId,
           enemyId: enemy.enemyId,
           x: enemy.x,
@@ -1802,11 +2264,27 @@ export function createGameSession(
             : {}),
           archetype: enemy.archetype,
           nameKey: enemy.nameKey,
-          ...(enemy.visual !== undefined ? { visual: enemy.visual } : {}),
-          attackState: enemy.attackState
-        })
-      )
+          ...(effectiveVisual !== undefined ? { visual: effectiveVisual } : {}),
+          attackState: enemy.attackState,
+          ...(enemy.isBoss
+            ? {
+                isBoss: true,
+                phaseIndex: bossPhaseIndex,
+                totalPhases: bossTotalPhases
+              }
+            : {})
+        });
+      })
     );
+    const bossSnapshot = buildBossSnapshot(enemies);
+    const frozenPickups =
+      pickupsConfig !== null
+        ? Object.freeze(
+            activePickups.map((p) =>
+              buildPickupSnapshot(p, pickupItemById.get(p.pickupId))
+            )
+          )
+        : undefined;
     return Object.freeze({
       tick,
       phase,
@@ -1838,7 +2316,9 @@ export function createGameSession(
         : {}),
       ...(resolvedArena !== null
         ? { covers: resolvedArena.coverSnapshots, arenaId: resolvedArena.id }
-        : {})
+        : {}),
+      ...(frozenPickups !== undefined ? { pickups: frozenPickups } : {}),
+      boss: bossSnapshot
     });
   }
 
@@ -1916,6 +2396,12 @@ export function createGameSession(
                 pendingSpawns: exportedPending
               });
             })()
+          }
+        : {}),
+      ...(pickupsConfig !== null
+        ? {
+            pickups: exportSavePickups(activePickups),
+            pickupDropState: exportSavePickupDropState(pickupDropState)
           }
         : {})
     };

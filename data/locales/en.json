@@ -53,5 +53,16 @@
   "hud.wave": "Wave",
   "hud.wave_remaining": "Enemies left in wave",
   "hud.intermission": "Intermission",
-  "hud.wave_cleared": "Wave cleared"
+  "hud.wave_cleared": "Wave cleared",
+  "pickup.medkit": "Medkit",
+  "pickup.ammo_pack": "Ammo Pack",
+  "hud.pickup_medkit": "Medkit collected",
+  "hud.pickup_ammo_pack": "Ammo pack collected",
+  "enemy.boss_juggernaut": "Heavy Juggernaut",
+  "boss.phase_normal": "Suppression Stance",
+  "boss.phase_enraged": "Enraged",
+  "hud.boss_appeared": "Heavy boss incoming",
+  "hud.boss_enraged": "Boss enraged",
+  "hud.boss_defeated": "Boss defeated",
+  "wave.title_5": "Wave 5: Heavy Finale"
 }

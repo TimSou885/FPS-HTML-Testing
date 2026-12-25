@@ -6,6 +6,7 @@ import type {
 } from '../contracts/game';
 import type { EventBus } from '../contracts/runtime/event-bus';
 import { detectLocale, t, type Locale } from './i18n';
+import { createWaveHud } from './wave-hud';
 
 export interface CombatHudOptions {
   /** 掛載 HUD 的容器元素（通常是 #app）。 */
@@ -18,6 +19,8 @@ export interface CombatHudOptions {
   hitFlashMs?: number;
   /** 玩家受傷紅邊淡出時間（ms），預設 260（規格 200–300 ms）。 */
   damageVignetteMs?: number;
+  /** 波次開始／清波提示自動隱藏時間（ms），預設 2400（S-006）。 */
+  wavePromptMs?: number;
 }
 
 export interface CombatHud {
@@ -237,6 +240,13 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
   root.appendChild(bannerEl);
 
   container.appendChild(root);
+
+  // S-006 波次狀態列與事件提示：隨戰鬥 HUD 一起掛載與清理，main.ts 不需另外組裝。
+  const waveHud = createWaveHud({
+    container: root,
+    locale,
+    ...(options.wavePromptMs !== undefined ? { promptMs: options.wavePromptMs } : {})
+  });
 
   function applyHitmarkerVisual(kind: HitmarkerKind | null): void {
     if (!kind) {
@@ -475,7 +485,9 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
     }
     if (type === 'player.damaged') {
       triggerDamageVignette();
+      return;
     }
+    waveHud.notifyEvent(type, payload);
   }
 
   if (options.events) {
@@ -483,7 +495,10 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
       options.events.on('player.fired', (p) => notifyEvent('player.fired', p)),
       options.events.on('enemy.damaged', (p) => notifyEvent('enemy.damaged', p)),
       options.events.on('enemy.defeated', (p) => notifyEvent('enemy.defeated', p)),
-      options.events.on('player.damaged', (p) => notifyEvent('player.damaged', p))
+      options.events.on('player.damaged', (p) => notifyEvent('player.damaged', p)),
+      options.events.on('wave.started', (p) => notifyEvent('wave.started', p)),
+      options.events.on('wave.intermission', (p) => notifyEvent('wave.intermission', p)),
+      options.events.on('wave.cleared', (p) => notifyEvent('wave.cleared', p))
     );
   }
 
@@ -496,12 +511,14 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
       lastHp = snapshot.player.hp;
       lastSnapshot = snapshot;
       renderSnapshot(snapshot);
+      waveHud.update(snapshot);
     },
     notifyEvent,
     setLocale(next: Locale): void {
       if (disposed) return;
       locale = next;
       if (lastSnapshot) renderSnapshot(lastSnapshot);
+      waveHud.setLocale(next);
     },
     getLocale(): Locale {
       return locale;
@@ -521,6 +538,7 @@ export function createCombatHud(options: CombatHudOptions): CombatHud {
       headshotBanner = false;
       snapshotMarkerEnded = false;
       for (const off of unsubscribes.splice(0)) off();
+      waveHud.dispose();
       root.remove();
       lastSnapshot = null;
       lastHp = null;
